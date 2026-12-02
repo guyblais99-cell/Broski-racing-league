@@ -1,0 +1,20 @@
+{
+  "note": "Sample upload for Round 4 (Spa). Admin → select R4 → Process.",
+  "session_results": [
+    {
+      "simsession_name": "RACE",
+      "simsession_type": 3,
+      "results": [
+        { "display_name": "Alex Rivera", "finish_position": 0, "incidents": 1 },
+        { "display_name": "Jordan Lee", "finish_position": 1, "incidents": 0 },
+        { "display_name": "Sam Okonkwo", "finish_position": 2, "incidents": 2 },
+        { "display_name": "Casey Nguyen", "finish_position": 3, "incidents": 4 },
+        { "display_name": "Riley Chen", "finish_position": 4, "incidents": 1 },
+        { "display_name": "Morgan Blake", "finish_position": 5, "incidents": 3 },
+        { "display_name": "Taylor Brooks", "finish_position": 6, "incidents": 0 },
+        { "display_name": "Jamie Torres", "finish_position": 7, "incidents": 2 },
+        { "display_name": "Chris Patel", "finish_position": 8, "incidents": 1 }
+      ]
+    }
+  ]
+}

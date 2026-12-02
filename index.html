@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prairie Thunder Racing League</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="logo">
+        <span class="logo-mark">⚡</span>
+        <div>
+          <div class="logo-title">Prairie Thunder</div>
+          <div class="logo-sub">iRacing League</div>
+        </div>
+      </div>
+      <nav class="main-nav" id="mainNav">
+        <a href="#home" class="nav-link active" data-section="home">Home</a>
+        <a href="#schedule" class="nav-link" data-section="schedule">Schedule</a>
+        <a href="#standings" class="nav-link" data-section="standings">Standings</a>
+        <a href="#results" class="nav-link" data-section="results">Results</a>
+        <a href="#drivers" class="nav-link" data-section="drivers">Drivers</a>
+        <a href="#hub" class="nav-link" data-section="hub">Comm Hub</a>
+        <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
+      </nav>
+      <button class="mobile-toggle" id="mobileToggle" aria-label="Menu">☰</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- HOME -->
+    <section id="home" class="section active">
+      <div class="hero">
+        <div class="hero-content">
+          <p class="eyebrow">Season 2025–26 · Road</p>
+          <h1>Clean racing.<br />Hard competition.<br />Good people.</h1>
+          <p class="hero-lead">Prairie Thunder is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required.</p>
+          <div class="hero-actions">
+            <a href="#schedule" class="btn primary" data-section="schedule">View Schedule</a>
+            <a href="#standings" class="btn ghost" data-section="standings">Current Standings</a>
+          </div>
+        </div>
+        <div class="hero-card">
+          <div class="next-race-label">Next Race</div>
+          <div id="nextRaceCard" class="next-race-body">
+            <div class="loading">Loading…</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats-row" id="quickStats">
+        <!-- filled by JS -->
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h2>League Snapshot</h2>
+          <ul class="info-list" id="leagueSnapshot">
+            <li><span>Series</span><strong>Prairie Thunder GT / Spec</strong></li>
+            <li><span>Format</span><strong>Fixed setup · Weekly rounds</strong></li>
+            <li><span>Platform</span><strong>iRacing (official league)</strong></li>
+            <li><span>Communication</span><strong>On-site Comm Hub</strong></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h2>How results work</h2>
+          <p class="muted">After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site.</p>
+          <p class="muted small">Future option: authenticated server-side pull from the iRacing Data API once credentials and a small backend are in place.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCHEDULE -->
+    <section id="schedule" class="section">
+      <div class="section-head">
+        <h1>Schedule</h1>
+        <p class="muted">Season calendar. Times shown in local league time (adjust as needed).</p>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table class="data-table" id="scheduleTable">
+            <thead>
+              <tr>
+                <th>Round</th>
+                <th>Date</th>
+                <th>Track</th>
+                <th>Config</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- STANDINGS -->
+    <section id="standings" class="section">
+      <div class="section-head">
+        <h1>Championship Standings</h1>
+        <p class="muted">Points after all uploaded race results. Drop rules can be adjusted in admin.</p>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table class="data-table standings-table" id="standingsTable">
+            <thead>
+              <tr>
+                <th>Pos</th>
+                <th>Driver</th>
+                <th>Points</th>
+                <th>Wins</th>
+                <th>Podiums</th>
+                <th>Starts</th>
+                <th>Best</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESULTS -->
+    <section id="results" class="section">
+      <div class="section-head">
+        <h1>Race Results</h1>
+        <p class="muted">Select a round to view finishing order and key stats.</p>
+      </div>
+      <div class="results-layout">
+        <div class="card results-list-card">
+          <h3>Rounds</h3>
+          <ul class="round-list" id="roundList"></ul>
+        </div>
+        <div class="card results-detail-card">
+          <div id="resultDetail">
+            <p class="muted">Select a race from the list.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DRIVERS -->
+    <section id="drivers" class="section">
+      <div class="section-head">
+        <h1>Drivers</h1>
+        <p class="muted">Roster built from uploaded results and manual entries.</p>
+      </div>
+      <div class="drivers-grid" id="driversGrid"></div>
+    </section>
+
+    <!-- COMM HUB -->
+    <section id="hub" class="section">
+      <div class="section-head">
+        <h1>Communication Hub</h1>
+        <p class="muted">League announcements, race notes, and discussion — no Discord required.</p>
+      </div>
+      <div class="hub-layout">
+        <div class="card">
+          <h3>Post a message</h3>
+          <form id="hubForm" class="hub-form">
+            <div class="form-row">
+              <label>Display name</label>
+              <input type="text" id="hubName" maxlength="32" placeholder="Your name" required />
+            </div>
+            <div class="form-row">
+              <label>Message</label>
+              <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter…" required></textarea>
+            </div>
+            <button type="submit" class="btn primary">Post</button>
+          </form>
+        </div>
+        <div class="card hub-feed-card">
+          <div class="hub-feed-header">
+            <h3>Feed</h3>
+            <button type="button" class="btn small ghost" id="refreshHub">Refresh</button>
+          </div>
+          <div id="hubFeed" class="hub-feed"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ADMIN -->
+    <section id="admin" class="section">
+      <div class="section-head">
+        <h1>Admin</h1>
+        <p class="muted">Protected area for schedule edits, result uploads, and league settings.</p>
+      </div>
+
+      <div id="adminLogin" class="card admin-login-card">
+        <h3>Admin login</h3>
+        <p class="muted small" id="adminModeHint">Loading auth mode…</p>
+        <form id="loginForm">
+          <div class="form-row hidden" id="loginEmailRow">
+            <label>Email</label>
+            <input type="email" id="adminEmail" autocomplete="username" placeholder="admin@yourleague.com" />
+          </div>
+          <div class="form-row">
+            <label>Password</label>
+            <input type="password" id="adminPassword" autocomplete="current-password" required />
+          </div>
+          <button type="submit" class="btn primary">Unlock Admin</button>
+        </form>
+        <p id="loginError" class="error hidden"></p>
+      </div>
+
+      <div id="adminPanel" class="hidden">
+        <div class="admin-toolbar">
+          <span class="badge success">Admin unlocked</span>
+          <button type="button" class="btn small ghost" id="logoutBtn">Lock</button>
+          <button type="button" class="btn small ghost" id="changePwBtn">Change password</button>
+          <button type="button" class="btn small danger" id="resetDataBtn">Reset demo data</button>
+        </div>
+
+        <div class="admin-grid">
+          <div class="card">
+            <h3>Upload race results (JSON)</h3>
+            <p class="muted small">Paste or upload a results JSON. Supported shapes:</p>
+            <ul class="muted small">
+              <li>Simple array of <code>{ name, position, points?, incidents? }</code></li>
+              <li>Object with <code>results</code> or <code>session_results</code> arrays</li>
+              <li>iRacing-style <code>session_results[].results[]</code> (display_name / finish_position)</li>
+            </ul>
+            <div class="form-row">
+              <label>Round (schedule entry)</label>
+              <select id="uploadRound"></select>
+            </div>
+            <div class="form-row">
+              <label>JSON file</label>
+              <input type="file" id="jsonFile" accept=".json,application/json" />
+            </div>
+            <div class="form-row">
+              <label>Or paste JSON</label>
+              <textarea id="jsonPaste" rows="8" placeholder='[{"name":"Driver A","position":1,"points":25}, ...]'></textarea>
+            </div>
+            <button type="button" class="btn primary" id="processUpload">Process &amp; save results</button>
+            <p id="uploadStatus" class="muted small"></p>
+          </div>
+
+          <div class="card">
+            <h3>Edit schedule entry</h3>
+            <div class="form-row">
+              <label>Select round</label>
+              <select id="editRoundSelect"></select>
+            </div>
+            <div class="form-row">
+              <label>Track</label>
+              <input type="text" id="editTrack" />
+            </div>
+            <div class="form-row">
+              <label>Config</label>
+              <input type="text" id="editConfig" />
+            </div>
+            <div class="form-row">
+              <label>Date (YYYY-MM-DD)</label>
+              <input type="date" id="editDate" />
+            </div>
+            <div class="form-row">
+              <label>Status</label>
+              <select id="editStatus">
+                <option value="upcoming">Upcoming</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+            <button type="button" class="btn primary" id="saveScheduleBtn">Save schedule</button>
+          </div>
+
+          <div class="card">
+            <h3>Points system</h3>
+            <p class="muted small">Comma-separated points for P1, P2, P3… (extra places get 0).</p>
+            <div class="form-row">
+              <label>Points scale</label>
+              <input type="text" id="pointsScale" value="25,18,15,12,10,8,6,4,2,1" />
+            </div>
+            <div class="form-row">
+              <label>Drops (worst results ignored)</label>
+              <input type="number" id="drops" min="0" max="5" value="1" />
+            </div>
+            <button type="button" class="btn primary" id="savePointsBtn">Save points rules</button>
+          </div>
+
+          <div class="card">
+            <h3>League info</h3>
+            <div class="form-row">
+              <label>League name</label>
+              <input type="text" id="leagueName" />
+            </div>
+            <div class="form-row">
+              <label>Season label</label>
+              <input type="text" id="seasonLabel" />
+            </div>
+            <button type="button" class="btn primary" id="saveLeagueBtn">Save league info</button>
+          </div>
+
+          <div class="card full-width">
+            <h3>Export / Import full data</h3>
+            <p class="muted small">Download a backup of all league data (schedule, results, messages, settings) or restore from a file.</p>
+            <div class="btn-row">
+              <button type="button" class="btn ghost" id="exportDataBtn">Download backup JSON</button>
+              <label class="btn ghost file-label">
+                Import backup
+                <input type="file" id="importDataFile" accept=".json" hidden />
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong>Prairie Thunder Racing League</strong>
+        <span class="muted"> · Built for clean racing</span>
+      </div>
+      <div class="muted small">Static site · Data stored in your browser · Ready for Vercel</div>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
