@@ -23,10 +23,10 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
 
-const LOCAL_KEY = "ptrl_league_data_v1";
+const LOCAL_KEY = "broski_league_data_v1";
 
 const defaultData = {
-  leagueName: "Prairie Thunder Racing League",
+  leagueName: "Broski Racing League",
   seasonLabel: "2025–26 Season",
   pointsScale: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
   drops: 1,
@@ -76,7 +76,7 @@ const defaultData = {
     {
       id: "m1",
       name: "League Admin",
-      text: "Welcome to Prairie Thunder. Results are uploaded by admin after each round.",
+      text: "Welcome to Broski Racing. Results are uploaded by admin after each round.",
       ts: Date.now() - 1000 * 60 * 60 * 48
     }
   ]
@@ -331,7 +331,7 @@ function renderHome() {
     <div class="stat-card"><div class="label">Drivers</div><div class="value">${standings.length}</div></div>
     <div class="stat-card"><div class="label">Leader</div><div class="value" style="font-size:1.1rem">${leader ? escapeHtml(leader.name.split(" ")[0]) : "–"}</div></div>
     <div class="stat-card"><div class="label">Data</div><div class="value" style="font-size:0.95rem">${useFirebase ? "Live" : "Local"}</div></div>`;
-  document.querySelector(".logo-title").textContent = (data.leagueName || "Prairie Thunder")
+  document.querySelector(".logo-title").textContent = (data.leagueName || "Broski Racing League")
     .split(" ")
     .slice(0, 2)
     .join(" ");
@@ -476,7 +476,7 @@ function renderAdmin() {
     mode.textContent = "Local mode — password thunder2026. Data stays on this browser only.";
     document.getElementById("loginEmailRow").classList.add("hidden");
     document.getElementById("adminEmail").required = false;
-    if (sessionStorage.getItem("ptrl_admin") === "1") {
+    if (sessionStorage.getItem("broski_admin") === "1") {
       login.classList.add("hidden");
       panel.classList.remove("hidden");
       fillAdminForms();
@@ -547,8 +547,40 @@ function normalizeResults(raw) {
     .sort((a, b) => a.position - b.position);
 }
 
+function renderPodiumAndHomeStandings() {
+  const list = computeStandings();
+  for (let i = 1; i <= 3; i++) {
+    const d = list[i - 1];
+    const nameEl = document.querySelector(`.podium-driver[data-slot="${i}"]`);
+    const ptsEl = document.querySelector(`.podium-pts[data-pts="${i}"]`);
+    if (nameEl) nameEl.textContent = d ? d.name : "—";
+    if (ptsEl) ptsEl.textContent = d ? d.points + " pts" : "";
+  }
+  const tbody = document.querySelector("#homeStandingsTable tbody");
+  if (tbody) {
+    if (!list.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="muted">No results yet this season.</td></tr>`;
+    } else {
+      tbody.innerHTML = list
+        .map(
+          (d, i) => `<tr>
+          <td class="pos-${i + 1 <= 3 ? i + 1 : ""}">${i + 1}</td>
+          <td>${escapeHtml(d.name)}</td>
+          <td><strong>${d.points}</strong></td>
+          <td>${d.wins}</td>
+          <td>${d.podiums}</td>
+          <td>${d.starts}</td>
+          <td>${d.best}</td>
+        </tr>`
+        )
+        .join("");
+    }
+  }
+}
+
 function refreshAll() {
   renderHome();
+  renderPodiumAndHomeStandings();
   renderSchedule();
   renderStandings();
   renderResults();
@@ -589,9 +621,9 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
       err.classList.remove("hidden");
     }
   } else {
-    const localPw = localStorage.getItem("ptrl_local_pw") || "thunder2026";
+    const localPw = localStorage.getItem("broski_local_pw") || "thunder2026";
     if (password === localPw) {
-      sessionStorage.setItem("ptrl_admin", "1");
+      sessionStorage.setItem("broski_admin", "1");
       document.getElementById("adminPassword").value = "";
       renderAdmin();
     } else {
@@ -603,7 +635,7 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
 
 document.getElementById("logoutBtn").addEventListener("click", async () => {
   if (useFirebase && auth) await signOut(auth);
-  sessionStorage.removeItem("ptrl_admin");
+  sessionStorage.removeItem("broski_admin");
   renderAdmin();
 });
 
@@ -614,7 +646,7 @@ document.getElementById("changePwBtn").addEventListener("click", () => {
   }
   const next = prompt("New local admin password (min 6 chars):");
   if (!next || next.length < 6) return;
-  localStorage.setItem("ptrl_local_pw", next);
+  localStorage.setItem("broski_local_pw", next);
   alert("Local password updated.");
 });
 
@@ -736,7 +768,7 @@ document.getElementById("exportDataBtn").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `prairie-thunder-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = `broski-backup-${new Date().toISOString().slice(0, 10)}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
 });

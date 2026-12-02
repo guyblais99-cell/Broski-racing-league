@@ -653,3 +653,156 @@ code {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- Podium ---- */
+.section-head.tight {
+  margin-bottom: 1rem;
+}
+
+.section-head.tight h2 {
+  margin: 0 0 0.25rem;
+  font-family: var(--display);
+  letter-spacing: 0.03em;
+  font-size: 1.25rem;
+}
+
+.podium-section {
+  margin-bottom: 1rem;
+}
+
+.podium {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.75rem;
+  min-height: 220px;
+  padding: 1rem 0.5rem 0.25rem;
+}
+
+.podium-place {
+  flex: 1;
+  max-width: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.podium-driver {
+  font-weight: 700;
+  font-size: 0.95rem;
+  margin-bottom: 0.65rem;
+  min-height: 2.6em;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.podium-block {
+  width: 100%;
+  border-radius: 12px 12px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 0.85rem;
+  gap: 0.35rem;
+  border: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+}
+
+.podium-block::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255,255,255,0.08), transparent 55%);
+  pointer-events: none;
+}
+
+.podium-medal {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.5rem;
+  line-height: 1;
+  z-index: 1;
+}
+
+.podium-pts {
+  font-size: 0.8rem;
+  color: var(--muted);
+  z-index: 1;
+  margin-bottom: 0.5rem;
+}
+
+.podium-place.first .podium-block {
+  height: 140px;
+  background: linear-gradient(180deg, #3d3208 0%, #1a1608 100%);
+  border-color: #c9a227;
+  box-shadow: 0 0 28px rgba(255, 200, 60, 0.22);
+}
+
+.podium-place.first .podium-medal {
+  color: #ffd700;
+}
+
+.podium-place.first .podium-driver {
+  color: #ffd700;
+  font-size: 1.05rem;
+}
+
+.podium-place.second .podium-block {
+  height: 105px;
+  background: linear-gradient(180deg, #2a3038 0%, #14181e 100%);
+  border-color: #9aa3ad;
+  box-shadow: 0 0 20px rgba(180, 190, 200, 0.12);
+}
+
+.podium-place.second .podium-medal {
+  color: #d0d7de;
+}
+
+.podium-place.third .podium-block {
+  height: 80px;
+  background: linear-gradient(180deg, #3a2418 0%, #1a120c 100%);
+  border-color: #b87333;
+  box-shadow: 0 0 18px rgba(205, 127, 50, 0.15);
+}
+
+.podium-place.third .podium-medal {
+  color: #cd7f32;
+}
+
+.season-results-card {
+  margin-bottom: 1.5rem;
+}
+
+.season-results-card tbody tr:nth-child(1) {
+  background: linear-gradient(90deg, rgba(255, 215, 0, 0.12), transparent);
+}
+
+.season-results-card tbody tr:nth-child(2) {
+  background: linear-gradient(90deg, rgba(192, 192, 192, 0.1), transparent);
+}
+
+.season-results-card tbody tr:nth-child(3) {
+  background: linear-gradient(90deg, rgba(205, 127, 50, 0.12), transparent);
+}
+
+@media (max-width: 520px) {
+  .podium {
+    gap: 0.4rem;
+    min-height: 200px;
+  }
+  .podium-driver {
+    font-size: 0.8rem;
+  }
+  .podium-place.first .podium-driver {
+    font-size: 0.88rem;
+  }
+  .podium-place.first .podium-block { height: 120px; }
+  .podium-place.second .podium-block { height: 92px; }
+  .podium-place.third .podium-block { height: 72px; }
+}
