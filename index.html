@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Broski Racing" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="icon" type="image/png" sizes="48x48" href="./favicon.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -18,7 +19,7 @@
 <body>
   <div class="app-loading-screen" id="appLoadingScreen" role="status" aria-live="polite">
     <div class="app-loading-content">
-      <span class="logo-mark">⚡</span>
+      <img class="logo-mark" src="./icon-192.png" alt="" aria-hidden="true" />
       <p>Loading league data…</p>
     </div>
   </div>
@@ -27,7 +28,7 @@
   <header class="site-header">
     <div class="header-inner">
       <div class="logo">
-        <span class="logo-mark">⚡</span>
+        <img class="logo-mark" src="./icon-192.png" alt="" aria-hidden="true" />
         <div>
           <div class="logo-title">Broski Racing</div>
           <div class="logo-sub">League</div>
@@ -40,6 +41,7 @@
         <a href="#results" class="nav-link" data-section="results">Results</a>
         <a href="#drivers" class="nav-link" data-section="drivers">Drivers</a>
         <a href="#hub" class="nav-link" data-section="hub">Group Chat <span id="hubUnreadBadge" class="hub-unread-badge" hidden></span></a>
+        <a href="#about" class="nav-link" data-section="about">About</a>
         <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
       </nav>
       <button class="mobile-toggle" id="mobileToggle" aria-label="Menu">☰</button>
@@ -49,14 +51,35 @@
   <main>
     <!-- HOME -->
     <section id="home" class="section active">
-      <div class="hero">
-        <div class="hero-content">
-          <p class="eyebrow" id="seasonEyebrow">Season 2025–26</p>
-          <h1>Clean racing.<br />Hard competition.<br />Good people.</h1>
-          <p class="hero-lead">Broski Racing League is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required.</p>
-          <div class="hero-actions">
-            <a href="#schedule" class="btn primary" data-section="schedule">View Schedule</a>
-            <a href="#standings" class="btn ghost" data-section="standings">Current Standings</a>
+      <p class="eyebrow home-season-eyebrow" id="seasonEyebrow">Season 2025–26</p>
+      <div class="home-top-grid">
+        <div class="card podium-section">
+          <div class="section-head tight">
+            <h2>Championship Podium</h2>
+            <p class="muted">Current season leaders</p>
+          </div>
+          <div class="podium" id="podium">
+            <div class="podium-place second">
+              <div class="podium-driver" data-slot="2">—</div>
+              <div class="podium-block">
+                <span class="podium-medal">2</span>
+                <span class="podium-pts" data-pts="2"></span>
+              </div>
+            </div>
+            <div class="podium-place first">
+              <div class="podium-driver" data-slot="1">—</div>
+              <div class="podium-block">
+                <span class="podium-medal">1</span>
+                <span class="podium-pts" data-pts="1"></span>
+              </div>
+            </div>
+            <div class="podium-place third">
+              <div class="podium-driver" data-slot="3">—</div>
+              <div class="podium-block">
+                <span class="podium-medal">3</span>
+                <span class="podium-pts" data-pts="3"></span>
+              </div>
+            </div>
           </div>
         </div>
         <div class="hero-card">
@@ -68,36 +91,6 @@
       </div>
 
       <div id="dailyMessageCard" class="card daily-message-card hidden"></div>
-
-      <div class="card podium-section">
-        <div class="section-head tight">
-          <h2>Championship Podium</h2>
-          <p class="muted">Current season leaders</p>
-        </div>
-        <div class="podium" id="podium">
-          <div class="podium-place second">
-            <div class="podium-driver" data-slot="2">—</div>
-            <div class="podium-block">
-              <span class="podium-medal">2</span>
-              <span class="podium-pts" data-pts="2"></span>
-            </div>
-          </div>
-          <div class="podium-place first">
-            <div class="podium-driver" data-slot="1">—</div>
-            <div class="podium-block">
-              <span class="podium-medal">1</span>
-              <span class="podium-pts" data-pts="1"></span>
-            </div>
-          </div>
-          <div class="podium-place third">
-            <div class="podium-driver" data-slot="3">—</div>
-            <div class="podium-block">
-              <span class="podium-medal">3</span>
-              <span class="podium-pts" data-pts="3"></span>
-            </div>
-          </div>
-        </div>
-      </div>
 
       <div class="stats-row" id="quickStats">
         <!-- filled by JS -->
@@ -126,11 +119,6 @@
         </div>
       </div>
 
-      <div class="card home-results-info">
-        <h2>How results work</h2>
-        <p class="muted">After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site.</p>
-        <p class="muted small">Future option: authenticated server-side pull from the iRacing Data API once credentials and a small backend are in place.</p>
-      </div>
     </section>
 
     <!-- SCHEDULE -->
@@ -146,9 +134,8 @@
               <tr>
                 <th>Round</th>
                 <th>Date &amp; local time</th>
-                <th>Track</th>
+                <th>Event</th>
                 <th>Cars</th>
-                <th>Config</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -188,10 +175,6 @@
             <tbody></tbody>
           </table>
         </div>
-      </div>
-      <div class="card season-race-stats-card">
-        <h2>Race-by-race stats</h2>
-        <div id="seasonRaceStats"></div>
       </div>
     </section>
 
@@ -245,6 +228,10 @@
       </div>
       <div class="results-layout">
         <div class="card results-list-card">
+          <div class="form-row season-picker">
+            <label for="resultsSeasonSelect">Season</label>
+            <select id="resultsSeasonSelect"></select>
+          </div>
           <h3 id="resultsSeasonHeading">Rounds</h3>
           <ul class="round-list" id="roundList"></ul>
         </div>
@@ -307,6 +294,22 @@
           <h3 id="hubFeedHeading" class="hub-feed-heading"></h3>
           <div id="hubFeed" class="hub-feed"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- ABOUT -->
+    <section id="about" class="section">
+      <div class="section-head">
+        <h1>About Broski Racing League</h1>
+      </div>
+      <div class="card">
+        <h2>Clean racing. Hard competition. Good people.</h2>
+        <p class="muted">Broski Racing League is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required.</p>
+      </div>
+      <div class="card home-results-info">
+        <h2>How results work</h2>
+        <p class="muted">After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site.</p>
+        <p class="muted small">Future option: authenticated server-side pull from the iRacing Data API once credentials and a small backend are in place.</p>
       </div>
     </section>
 
@@ -632,7 +635,6 @@
     <div class="footer-inner">
       <div>
         <strong>Broski Racing League</strong>
-        <span class="muted"> · Built for clean racing</span>
       </div>
       <div class="muted small">Static site · Data stored in your browser · Ready for Vercel</div>
     </div>

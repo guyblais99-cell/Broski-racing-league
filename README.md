@@ -98,11 +98,12 @@ The cached app shell can open without a connection; Firebase data still requires
 ## Features
 
 - Mobile navigation — browser Back returns to the previous in-app section before leaving the app
-- Home — next race, quick stats
+- Home — championship podium first, then next race and quick stats
 - Schedule — set a season’s first race date and local start time once; later rounds repeat weekly, visitors see race times in their own time zone, and schedule rows become cards on mobile
 - Event setup — track suggestions cover iRacing’s 29 included track entries; each season can select multiple of iRacing’s 32 included cars or add custom cars for every round
-- Standings — per-season points; with five scheduled events and one drop, each driver's best four scores count, with missed events scoring zero; standings become compact cards on mobile, including the home-page table
-- Results — per-round tables from uploads
+- Standings — per-season championship totals; with five scheduled events and one drop, each driver's best four scores count, with missed events scoring zero; standings become compact cards on mobile, including the home-page table
+- Results — choose a season to view its per-round tables from uploads
+- About — league overview and how results are uploaded and calculated
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls
 - Drivers — roster from results
@@ -128,7 +129,7 @@ Track and car suggestions are based on iRacing’s [membership content list](htt
 | firebase-config.js | **Your** Firebase keys |
 | firestore.rules | Copy into Firebase Console |
 | sample-results.json | Test upload |
-| icon-192.png, icon-512.png, apple-touch-icon.png | Android PWA and Apple touch icons |
+| favicon.png, icon-192.png, icon-512.png, apple-touch-icon.png | Browser, Android PWA, and Apple touch icons |
 
 ---
 

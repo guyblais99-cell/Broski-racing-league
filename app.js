@@ -922,8 +922,10 @@ function renderSchedule() {
     .map(
       (s) => `<tr>
       <td data-label="Round">R${s.round}</td><td data-label="Date &amp; time">${formatRaceDateTime(s)}</td>
-      <td data-label="Track">${escapeHtml(s.track)}</td><td data-label="Cars">${escapeHtml(formatSeasonCars(data))}</td>
-      <td data-label="Config">${escapeHtml(s.config || "")}</td>
+      <td data-label="Event"><div class="schedule-event-details">
+        <strong>${escapeHtml(s.track)}</strong><span>${escapeHtml(s.config || "")}</span>
+      </div></td>
+      <td data-label="Cars">${escapeHtml(formatSeasonCars(data))}</td>
       <td data-label="Status"><span class="badge ${s.status}">${s.status}</span></td>
     </tr>`
     )
@@ -951,35 +953,6 @@ function renderStandings() {
     </tr>`
     )
     .join("");
-  renderSeasonRaceStats(season);
-}
-
-function renderSeasonRaceStats(season) {
-  const container = document.getElementById("seasonRaceStats");
-  const rounds = (season?.schedule || []).slice().sort((a, b) => a.round - b.round);
-  if (!rounds.length) {
-    container.innerHTML = `<p class="muted">No rounds have been added to this season yet.</p>`;
-    return;
-  }
-  container.innerHTML = rounds.map((round) => {
-    const rows = (season.results?.[round.id] || []).slice().sort((a, b) => a.position - b.position);
-    const body = rows.length
-    ? `<div class="table-wrap"><table class="data-table">
-        <thead><tr><th>Pos</th><th>Driver</th><th>Pts</th><th>Inc</th></tr></thead>
-        <tbody>${rows.map((entry) => `<tr>
-          <td class="pos-${entry.position <= 3 ? entry.position : ""}">${entry.position}</td>
-          <td>${escapeHtml(entry.name)}</td>
-          <td>${entry.points != null ? entry.points : "–"}</td>
-          <td>${entry.incidents != null ? entry.incidents : "–"}</td>
-        </tr>`).join("")}</tbody>
-      </table></div>`
-    : `<p class="muted">No results uploaded yet.</p>`;
-    return `<details class="season-race-detail">
-    <summary>R${round.round} · ${escapeHtml(round.track)} · ${rows.length ? `${rows.length} drivers` : "No results"}</summary>
-    <p class="muted small">${formatRaceDateTime(round)} · ${escapeHtml(formatSeasonCars(season))} · ${escapeHtml(round.config || "")}</p>
-    ${body}
-    </details>`;
-  }).join("");
 }
 
 let selectedRoundId = null;
@@ -1014,7 +987,10 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const el = document.getElementById("resultDetail");
   const s = season?.schedule.find((x) => x.id === selectedRoundId);
   if (!s) {
-    el.innerHTML = `<p class="muted">Select a race.</p>`;
+    const message = season?.schedule?.length
+      ? "Select a race."
+      : "No rounds are scheduled for this season yet.";
+    el.innerHTML = `<p class="muted">${message}</p>`;
     return;
   }
   const rows = season.results?.[s.id] || [];
@@ -1044,18 +1020,24 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
 }
 
 function renderSeasonSelector() {
-  const selector = document.getElementById("standingsSeasonSelect");
-  if (!selector) return;
+  const selectors = [
+    document.getElementById("standingsSeasonSelect"),
+    document.getElementById("resultsSeasonSelect")
+  ].filter(Boolean);
+  if (!selectors.length) return;
   const seasons = (data.seasons || []).slice().sort((a, b) => {
     const timeA = a.createdAt?.toMillis?.() || Number(a.createdAt) || 0;
     const timeB = b.createdAt?.toMillis?.() || Number(b.createdAt) || 0;
     return timeB - timeA;
   });
-  selector.innerHTML = seasons
+  if (!seasons.some((season) => season.id === selectedSeasonId)) selectedSeasonId = data.activeSeasonId;
+  const options = seasons
     .map((season) => `<option value="${escapeHtml(season.id)}">${escapeHtml(season.label)}</option>`)
     .join("");
-  if (!seasons.some((season) => season.id === selectedSeasonId)) selectedSeasonId = data.activeSeasonId;
-  selector.value = selectedSeasonId || "";
+  selectors.forEach((selector) => {
+    selector.innerHTML = options;
+    selector.value = selectedSeasonId || "";
+  });
 }
 
 function renderDrivers() {
@@ -1728,12 +1710,16 @@ function refreshAll() {
   renderHub();
 }
 
-document.getElementById("standingsSeasonSelect").addEventListener("change", (event) => {
+const handleSeasonSelection = (event) => {
   selectedSeasonId = event.target.value;
   selectedRoundId = null;
+  document.getElementById("standingsSeasonSelect").value = selectedSeasonId;
+  document.getElementById("resultsSeasonSelect").value = selectedSeasonId;
   renderStandings();
   renderResults();
-});
+};
+document.getElementById("standingsSeasonSelect").addEventListener("change", handleSeasonSelection);
+document.getElementById("resultsSeasonSelect").addEventListener("change", handleSeasonSelection);
 
 document.querySelectorAll(".admin-tab").forEach((tab) => {
   tab.addEventListener("click", () => showAdminTab(tab.dataset.adminTab));

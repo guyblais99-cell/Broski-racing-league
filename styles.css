@@ -50,8 +50,8 @@ body {
 }
 
 .app-loading-content .logo-mark {
-  color: var(--accent-2);
-  font-size: 2rem;
+  width: 56px;
+  height: 56px;
 }
 
 .app-loading-content p {
@@ -99,11 +99,10 @@ body {
   width: 42px;
   height: 42px;
   border-radius: 12px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  font-size: 1.25rem;
-  box-shadow: 0 0 24px rgba(255, 59, 59, 0.35);
+  display: block;
+  object-fit: cover;
+  background: var(--bg-elevated);
+  box-shadow: 0 0 24px rgba(0, 164, 255, 0.28);
 }
 
 .logo-title {
@@ -198,19 +197,16 @@ main {
   to { opacity: 1; transform: none; }
 }
 
-.hero {
+.home-top-grid {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  align-items: stretch;
   gap: 1.5rem;
   margin-bottom: 1.5rem;
 }
 
-.hero-content h1 {
-  font-family: var(--display);
-  font-size: clamp(1.8rem, 4vw, 2.6rem);
-  line-height: 1.15;
-  margin: 0.35rem 0 1rem;
-  letter-spacing: 0.02em;
+.home-season-eyebrow {
+  margin-bottom: 0.75rem;
 }
 
 .eyebrow {
@@ -222,24 +218,25 @@ main {
   margin: 0;
 }
 
-.hero-lead {
-  color: var(--muted);
-  max-width: 36rem;
-  margin-bottom: 1.25rem;
-}
-
-.hero-actions {
-  display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
 .hero-card {
   background: linear-gradient(160deg, #1a2230, #121820);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 1.25rem;
   box-shadow: var(--shadow);
+}
+
+.home-top-grid .podium-section {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+
+.home-top-grid .hero-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .daily-message-card {
@@ -300,24 +297,6 @@ main {
 
 .season-picker {
   max-width: 320px;
-}
-
-.season-race-stats-card {
-  margin-top: 1rem;
-}
-
-.season-race-detail {
-  border-top: 1px solid var(--border);
-  padding: 0.8rem 0;
-}
-
-.season-race-detail summary {
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.season-race-detail > p {
-  margin: 0.45rem 0;
 }
 
 .checkbox-label {
@@ -516,6 +495,31 @@ main {
   font-size: 0.92rem;
 }
 
+#scheduleTable {
+  table-layout: fixed;
+}
+
+#scheduleTable th:nth-child(1) { width: 7%; }
+#scheduleTable th:nth-child(2) { width: 27%; }
+#scheduleTable th:nth-child(3) { width: 22%; }
+#scheduleTable th:nth-child(4) { width: 30%; }
+#scheduleTable th:nth-child(5) { width: 14%; }
+
+#scheduleTable td {
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.schedule-event-details {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.schedule-event-details span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
 .data-table th,
 .data-table td {
   text-align: left;
@@ -573,8 +577,8 @@ main {
     grid-template-areas:
       "round status"
       "date date"
-      "track track"
-      "car car";
+      "event event"
+      "cars cars";
     gap: 0 0.6rem;
     padding: 0.3rem 0.55rem;
     border: 1px solid var(--border);
@@ -584,10 +588,9 @@ main {
 
   #scheduleTable td:nth-child(1) { grid-area: round; }
   #scheduleTable td:nth-child(2) { grid-area: date; }
-  #scheduleTable td:nth-child(3) { grid-area: track; }
-  #scheduleTable td:nth-child(4) { grid-area: car; }
-  #scheduleTable td:nth-child(5) { grid-area: config; }
-  #scheduleTable td:nth-child(6) { grid-area: status; }
+  #scheduleTable td:nth-child(3) { grid-area: event; }
+  #scheduleTable td:nth-child(4) { grid-area: cars; }
+  #scheduleTable td:nth-child(5) { grid-area: status; }
 
   #standingsTable tbody tr,
   #homeStandingsTable tbody tr {
@@ -685,6 +688,14 @@ main {
   display: grid;
   grid-template-columns: 260px 1fr;
   gap: 1rem;
+}
+
+.results-list-card .season-picker {
+  margin-bottom: 1rem;
+}
+
+.results-list-card h3 {
+  margin-top: 0;
 }
 
 .round-list {
@@ -1273,7 +1284,7 @@ code {
 .pos-3 { color: #cd7f32; font-weight: 700; }
 
 @media (max-width: 900px) {
-  .hero,
+  .home-top-grid,
   .two-col,
   .stats-row,
   .results-layout,
