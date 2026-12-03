@@ -407,11 +407,17 @@
                 </div>
                 <div class="form-row">
                   <label for="seasonFirstRaceDate">First race date</label>
-                  <input type="date" id="seasonFirstRaceDate" />
+                  <div class="picker-control">
+                    <input type="date" id="seasonFirstRaceDate" />
+                    <button type="button" class="btn small ghost" aria-label="Open first race date calendar">Calendar</button>
+                  </div>
                 </div>
                 <div class="form-row">
                   <label for="seasonRaceTime">Start time (your local time)</label>
-                  <input type="time" id="seasonRaceTime" />
+                  <div class="picker-control">
+                    <input type="time" id="seasonRaceTime" />
+                    <button type="button" class="btn small ghost" aria-label="Open season start time clock">Clock</button>
+                  </div>
                 </div>
                 <p class="muted small" id="seasonTimezoneHint"></p>
                 <button type="button" class="btn primary" id="createSeasonBtn">Save selected season timing</button>
@@ -452,11 +458,17 @@
               </div>
               <div class="form-row">
                 <label for="editDate">Race date</label>
-                <input type="date" id="editDate" />
+                <div class="picker-control">
+                  <input type="date" id="editDate" />
+                  <button type="button" class="btn small ghost" aria-label="Open race date calendar">Calendar</button>
+                </div>
               </div>
               <div class="form-row">
                 <label for="editTime">Start time</label>
-                <input type="time" id="editTime" />
+                <div class="picker-control">
+                  <input type="time" id="editTime" />
+                  <button type="button" class="btn small ghost" aria-label="Open race start time clock">Clock</button>
+                </div>
               </div>
               <div class="form-row">
                 <label for="editTrack">Track</label>
@@ -526,6 +538,12 @@
               </div>
               <div class="admin-chat-list-controls">
                 <label class="checkbox-label"><input type="checkbox" id="selectAllChatMessages" disabled /> Select all listed</label>
+                <div class="admin-chat-topic-filter">
+                  <label for="adminChatTopicFilter">Topic</label>
+                  <select id="adminChatTopicFilter">
+                    <option value="">All topics</option>
+                  </select>
+                </div>
                 <span id="adminChatMessageCount" class="muted small"></span>
               </div>
               <p id="adminChatMessageStatus" class="muted small" role="status"></p>

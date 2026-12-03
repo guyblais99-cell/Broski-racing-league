@@ -646,6 +646,17 @@ textarea {
   font-size: 0.92rem;
 }
 
+.picker-control {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.picker-control input {
+  flex: 1;
+  min-width: 0;
+}
+
 textarea {
   resize: vertical;
 }
@@ -935,6 +946,22 @@ textarea {
 
 .admin-chat-list-controls {
   margin: 0.9rem 0 0.4rem;
+}
+
+.admin-chat-topic-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.admin-chat-topic-filter label {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.admin-chat-topic-filter select {
+  width: auto;
+  min-width: 180px;
 }
 
 .admin-chat-message-list {

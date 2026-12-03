@@ -88,6 +88,7 @@ let hubMessageSourceReady = false;
 let firebaseLoadComplete = false;
 let firebaseSeedPromise = null;
 let adminMessages = [];
+let adminChatTopicFilter = "";
 
 function seasonSnapshot(id, label) {
   const schedule = structuredClone(data.schedule || []);
@@ -1334,9 +1335,24 @@ async function refreshAdminMessages() {
 function renderAdminMessages() {
   const list = document.getElementById("adminChatMessageList");
   const selectAll = document.getElementById("selectAllChatMessages");
-  const messages = adminMessages.slice().sort((a, b) => b.ts - a.ts);
+  const topicFilter = document.getElementById("adminChatTopicFilter");
+  const topics = [...new Set([
+    ...(data.hubTopics || []),
+    ...adminMessages.map((message) => message.topic || "General")
+  ])].sort((a, b) => a.localeCompare(b));
+  topicFilter.innerHTML = `<option value="">All topics</option>${topics
+    .map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`)
+    .join("")}`;
+  if (!topics.includes(adminChatTopicFilter)) adminChatTopicFilter = "";
+  topicFilter.value = adminChatTopicFilter;
+  const allMessages = adminMessages.slice().sort((a, b) => b.ts - a.ts);
+  const messages = adminChatTopicFilter
+    ? allMessages.filter((message) => (message.topic || "General") === adminChatTopicFilter)
+    : allMessages;
   document.getElementById("adminChatMessageCount").textContent =
-    `${messages.length} ${messages.length === 1 ? "message" : "messages"}`;
+    adminChatTopicFilter
+      ? `${messages.length} of ${allMessages.length} messages`
+      : `${allMessages.length} ${allMessages.length === 1 ? "message" : "messages"}`;
   selectAll.checked = false;
   selectAll.indeterminate = false;
   list.innerHTML = messages.length
@@ -1347,7 +1363,9 @@ function renderAdminMessages() {
           <span class="admin-chat-message-text">${escapeHtml(message.text)}</span>
         </span>
       </label>`).join("")
-    : `<p class="muted small">There are no Group Chat messages.</p>`;
+    : `<p class="muted small">${adminChatTopicFilter
+      ? `There are no messages in ${escapeHtml(adminChatTopicFilter)}.`
+      : "There are no Group Chat messages."}</p>`;
   list.querySelectorAll("[data-chat-message-id]").forEach((checkbox) => {
     checkbox.addEventListener("change", updateChatMessageControls);
   });
@@ -1363,7 +1381,7 @@ function updateChatMessageControls() {
   selectAll.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
   selectAll.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
   document.getElementById("deleteSelectedChatMessages").disabled = selectedCount === 0;
-  document.getElementById("clearAllChatMessages").disabled = checkboxes.length === 0;
+  document.getElementById("clearAllChatMessages").disabled = adminMessages.length === 0;
 }
 
 async function deleteChatMessages(ids) {
@@ -1479,6 +1497,15 @@ document.getElementById("standingsSeasonSelect").addEventListener("change", (eve
 
 document.querySelectorAll(".admin-tab").forEach((tab) => {
   tab.addEventListener("click", () => showAdminTab(tab.dataset.adminTab));
+});
+
+document.querySelectorAll(".picker-control button").forEach((button) => {
+  button.addEventListener("click", () => {
+    const input = button.parentElement.querySelector('input[type="date"], input[type="time"]');
+    if (!input) throw new Error("Date/time picker button has no input.");
+    if (typeof input.showPicker === "function") input.showPicker();
+    else input.focus();
+  });
 });
 
 document.getElementById("addSeasonBtn").addEventListener("click", () => {
@@ -1733,6 +1760,11 @@ document.getElementById("selectAllChatMessages").addEventListener("change", (eve
     checkbox.checked = event.target.checked;
   });
   updateChatMessageControls();
+});
+
+document.getElementById("adminChatTopicFilter").addEventListener("change", (event) => {
+  adminChatTopicFilter = event.target.value;
+  renderAdminMessages();
 });
 
 document.getElementById("refreshAdminChatMessages").addEventListener("click", async () => {

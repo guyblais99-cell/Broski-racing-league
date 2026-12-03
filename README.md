@@ -104,7 +104,7 @@ The cached app shell can open without a connection; Firebase data still requires
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls
 - Drivers — roster from results
-- Group Chat — separate topic boards; choosing a posting topic opens that board, the mobile composer collapses by default, and Admin can delete selected messages or clear history
+- Group Chat — separate topic boards; choosing a posting topic opens that board, the mobile composer collapses by default, and Admin can filter messages by topic before deleting selected messages or clearing history
 - Standings — public protest form; submissions are available to admins in the Community section
 - Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings; the active season label follows the season marked current, seasons can be renamed or deleted, rounds can be edited or deleted with their results, and the original demo season can be restored without replacing existing seasons
 
