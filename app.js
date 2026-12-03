@@ -13,6 +13,7 @@ const defaultData = {
   seasonLabel: "2025–26 Season",
   pointsScale: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
   drops: 1,
+  cars: [],
   schedule: [
     { id: "r1", round: 1, date: "2025-11-12", track: "Road America", config: "Full Course", status: "completed" },
     { id: "r2", round: 2, date: "2025-11-19", track: "Watkins Glen", config: "Boot", status: "completed" },
@@ -71,6 +72,102 @@ const defaultData = {
   activeSeasonId: "season-current"
 };
 
+const BASE_IRACING_TRACKS = [
+  "Autodromo de Navarra",
+  "Circuit de Lédenon",
+  "Virginia International Raceway",
+  "Rudskogen Motorsenter",
+  "Motorsport Arena Oschersleben",
+  "Winton Motor Raceway",
+  "Wild West Motorsports Park",
+  "Tsukuba Circuit",
+  "Charlotte Motor Speedway",
+  "Limaland Motorsports Park",
+  "Lanier National Speedway (Dirt)",
+  "Snetterton Circuit",
+  "USA International Speedway (Asphalt)",
+  "Southern National Motorsports Park",
+  "Daytona Rallycross",
+  "Oran Park Raceway",
+  "Thompson Speedway Motorsports Park",
+  "South Boston Speedway",
+  "Oulton Park Circuit",
+  "Okayama International Circuit",
+  "Phoenix Raceway",
+  "Concord Speedway",
+  "Oxford Plains Speedway",
+  "Lanier National Speedway (Asphalt)",
+  "USA International Speedway (Dirt)",
+  "Lime Rock Park",
+  "Summit Point Raceway",
+  "Centripetal Circuit",
+  "Langley Speedway"
+];
+
+const BASE_IRACING_CARS = [
+  "BMW M2 Racing (G87)",
+  "FIA Cross Car",
+  "Pontiac Solstice Rookie",
+  "Mazda MX-5 Roadster (2010)",
+  "VW Beetle Lite",
+  "Dirt Outlaw Micro Sprint Non-Winged",
+  "Dirt Outlaw Micro Sprint",
+  "BMW M2 CS Racing",
+  "Mini Stock Asphalt",
+  "Mini Stock Dirt",
+  "Micro Sprint",
+  "Micro Sprint Non-Winged",
+  "Ray FF1600",
+  "Toyota GR86",
+  "Formula Vee",
+  "Pro 2 Lite",
+  "UMP Modified",
+  "VW Beetle",
+  "Legends Ford '34 Coupe (Dirt)",
+  "Dirt Street Stock",
+  "Global Mazda MX-5",
+  "Dallara DW12",
+  "Kia Optima",
+  "Chevrolet Silverado 2008 (Legacy)",
+  "Cadillac CTS-V",
+  "VW Jetta TDI",
+  "Mazda MX-5 Cup (2010)",
+  "Radical SR8 V8",
+  "Legends Ford '34 Coupe (Asphalt)",
+  "SCCA Spec Racer Ford",
+  "Pontiac Solstice",
+  "Street Stock"
+];
+
+function populateDatalist(id, values) {
+  const datalist = document.getElementById(id);
+  values.forEach((value) => {
+    const option = document.createElement("option");
+    option.value = value;
+    datalist.append(option);
+  });
+}
+
+populateDatalist("baseTrackOptions", BASE_IRACING_TRACKS);
+populateDatalist("baseCarOptions", BASE_IRACING_CARS);
+
+function normalizeSeasonCars(cars) {
+  const seen = new Set();
+  return (Array.isArray(cars) ? cars : [])
+    .filter((car) => typeof car === "string")
+    .map((car) => car.trim())
+    .filter((car) => {
+      const key = car.toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function formatSeasonCars(season) {
+  return normalizeSeasonCars(season?.cars).join(", ") || "Cars not set";
+}
+
 let auth = null;
 let db = null;
 let useFirebase = false;
@@ -98,6 +195,7 @@ function seasonSnapshot(id, label) {
     label,
     schedule,
     results: structuredClone(data.results || {}),
+    cars: normalizeSeasonCars(data.cars?.length ? data.cars : schedule.map((round) => round.car)),
     pointsScale: structuredClone(data.pointsScale || defaultData.pointsScale),
     drops: Number(data.drops) || 0,
     firstRaceDate: data.firstRaceDate || firstRound?.date || "",
@@ -114,6 +212,7 @@ function syncActiveSeason() {
   data.seasonLabel = season.label;
   season.schedule = structuredClone(data.schedule || []);
   season.results = structuredClone(data.results || {});
+  season.cars = normalizeSeasonCars(data.cars);
   season.pointsScale = structuredClone(data.pointsScale || defaultData.pointsScale);
   season.drops = Number(data.drops) || 0;
   season.firstRaceDate = data.firstRaceDate || "";
@@ -126,6 +225,9 @@ function loadSeasonIntoActiveData(season) {
   data.seasonLabel = season.label;
   data.schedule = structuredClone(season.schedule || []);
   data.results = structuredClone(season.results || {});
+  data.cars = normalizeSeasonCars(
+    Array.isArray(season.cars) ? season.cars : season.schedule?.map((round) => round.car)
+  );
   data.pointsScale = structuredClone(season.pointsScale || defaultData.pointsScale);
   data.drops = Number(season.drops) || 0;
   data.firstRaceDate = season.firstRaceDate || season.schedule[0]?.date || "";
@@ -138,6 +240,7 @@ function clearActiveSeason() {
   data.seasonLabel = "";
   data.schedule = [];
   data.results = {};
+  data.cars = [];
   data.pointsScale = structuredClone(defaultData.pointsScale);
   data.drops = 0;
   data.firstRaceDate = "";
@@ -159,16 +262,20 @@ function ensureSeasonModel() {
   data.dailyMessage = data.dailyMessage || null;
   data.dailyVotes = Array.isArray(data.dailyVotes) ? data.dailyVotes : [];
   data.seasons = Array.isArray(data.seasons) ? data.seasons : [];
-  data.seasons = data.seasons.filter((season) => season && typeof season === "object").map((season) => ({
-    ...season,
-    schedule: Array.isArray(season.schedule) ? season.schedule : [],
-    results: season.results && typeof season.results === "object" ? season.results : {},
-    pointsScale: Array.isArray(season.pointsScale) ? season.pointsScale : defaultData.pointsScale,
-    drops: Number(season.drops) || 0,
-    firstRaceDate: season.firstRaceDate || season.schedule?.slice().sort((a, b) => a.round - b.round)[0]?.date || "",
-    raceTime: season.raceTime || "",
-    timeZone: season.timeZone || getLocalTimeZone()
-  }));
+  data.seasons = data.seasons.filter((season) => season && typeof season === "object").map((season) => {
+    const schedule = Array.isArray(season.schedule) ? season.schedule : [];
+    return {
+      ...season,
+      schedule,
+      results: season.results && typeof season.results === "object" ? season.results : {},
+      cars: normalizeSeasonCars(Array.isArray(season.cars) ? season.cars : schedule.map((round) => round.car)),
+      pointsScale: Array.isArray(season.pointsScale) ? season.pointsScale : defaultData.pointsScale,
+      drops: Number(season.drops) || 0,
+      firstRaceDate: season.firstRaceDate || schedule.slice().sort((a, b) => a.round - b.round)[0]?.date || "",
+      raceTime: season.raceTime || "",
+      timeZone: season.timeZone || getLocalTimeZone()
+    };
+  });
   if (!data.seasons.length) {
     if (data.activeSeasonId === null) {
       clearActiveSeason();
@@ -815,7 +922,8 @@ function renderSchedule() {
     .map(
       (s) => `<tr>
       <td data-label="Round">R${s.round}</td><td data-label="Date &amp; time">${formatRaceDateTime(s)}</td>
-      <td data-label="Track">${escapeHtml(s.track)}</td><td data-label="Config">${escapeHtml(s.config || "")}</td>
+      <td data-label="Track">${escapeHtml(s.track)}</td><td data-label="Cars">${escapeHtml(formatSeasonCars(data))}</td>
+      <td data-label="Config">${escapeHtml(s.config || "")}</td>
       <td data-label="Status"><span class="badge ${s.status}">${s.status}</span></td>
     </tr>`
     )
@@ -868,7 +976,7 @@ function renderSeasonRaceStats(season) {
     : `<p class="muted">No results uploaded yet.</p>`;
     return `<details class="season-race-detail">
     <summary>R${round.round} · ${escapeHtml(round.track)} · ${rows.length ? `${rows.length} drivers` : "No results"}</summary>
-    <p class="muted small">${formatRaceDateTime(round)} · ${escapeHtml(round.config || "")}</p>
+    <p class="muted small">${formatRaceDateTime(round)} · ${escapeHtml(formatSeasonCars(season))} · ${escapeHtml(round.config || "")}</p>
     ${body}
     </details>`;
   }).join("");
@@ -912,13 +1020,13 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const rows = season.results?.[s.id] || [];
   if (!rows.length) {
     el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
-      <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(s.config || "")}</p>
+      <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(formatSeasonCars(season))} · ${escapeHtml(s.config || "")}</p>
       <p class="muted" style="margin-top:1rem">No results uploaded yet.</p>`;
     return;
   }
 
   el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
-    <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(s.config || "")}</p>
+    <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(formatSeasonCars(season))} · ${escapeHtml(s.config || "")}</p>
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table">
       <thead><tr><th>Pos</th><th>Driver</th><th>Pts</th><th>Inc</th></tr></thead>
       <tbody>${rows
@@ -1182,6 +1290,7 @@ function fillAdminForms() {
     : "Restore original demo season";
   document.getElementById("adminSeasonContext").textContent =
     `Editing ${season?.label || "no season"} · Public current season: ${data.seasonLabel || "None"}`;
+  renderSeasonCars();
   const schedule = season?.schedule || [];
   const opts = schedule
     .slice()
@@ -1240,6 +1349,71 @@ function fillAdminForms() {
   editSel.onchange = loadEdit;
   loadEdit();
   updateSeasonSetupButton();
+}
+
+function renderSeasonCars() {
+  const season = getAdminSeason();
+  const cars = normalizeSeasonCars(season?.cars);
+  const container = document.getElementById("selectedSeasonCars");
+  const status = document.getElementById("seasonCarsStatus");
+  container.innerHTML = cars.map((car, index) => `
+    <span class="season-car-chip">
+      ${escapeHtml(car)}
+      <button type="button" data-season-car-index="${index}" aria-label="Remove ${escapeHtml(car)} from season">×</button>
+    </span>
+  `).join("");
+  status.classList.remove("error");
+  status.textContent = "";
+  document.getElementById("seasonCarInput").disabled = !season;
+  document.getElementById("addSeasonCarBtn").disabled = !season;
+  document.getElementById("seasonCarsEmpty").textContent = season
+    ? cars.length ? "" : "No cars selected for this season yet."
+    : "Select or create a season to manage its cars.";
+}
+
+async function updateSeasonCars(nextCars) {
+  if (useFirebase && !adminUser) {
+    alert("Login required.");
+    return false;
+  }
+  const season = getAdminSeason();
+  if (!season) {
+    alert("Choose a season in Admin first.");
+    return false;
+  }
+  const previousCars = normalizeSeasonCars(season.cars);
+  season.cars = normalizeSeasonCars(nextCars);
+  try {
+    await saveAdminSeason(season);
+  } catch (error) {
+    season.cars = previousCars;
+    if (season.id === data.activeSeasonId) loadSeasonIntoActiveData(season);
+    fillAdminForms();
+    console.error("Could not save season cars", error);
+    const status = document.getElementById("seasonCarsStatus");
+    status.classList.add("error");
+    status.textContent = `Could not save season cars: ${error instanceof Error ? error.message : String(error)}`;
+    return false;
+  }
+  refreshAll();
+  fillAdminForms();
+  return true;
+}
+
+async function addSeasonCarFromInput() {
+  const input = document.getElementById("seasonCarInput");
+  const car = input.value.trim();
+  if (!car) return;
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
+  if (normalizeSeasonCars(season.cars).some((existing) => existing.toLowerCase() === car.toLowerCase())) {
+    const status = document.getElementById("seasonCarsStatus");
+    status.classList.remove("error");
+    status.textContent = "That car is already selected for this season.";
+    input.value = "";
+    return;
+  }
+  if (await updateSeasonCars([...(season.cars || []), car])) input.value = "";
 }
 
 function normalizeResults(raw, season = getAdminSeason()) {
@@ -1602,6 +1776,7 @@ document.getElementById("restoreDemoSeasonBtn").addEventListener("click", async 
     label: defaultData.seasonLabel,
     schedule,
     results,
+    cars: [],
     pointsScale: structuredClone(defaultData.pointsScale),
     drops: defaultData.drops,
     firstRaceDate: schedule[0]?.date || "",
@@ -1655,6 +1830,26 @@ document.getElementById("adminSeasonSelect").addEventListener("change", (event) 
   adminSeasonId = event.target.value;
   selectedRoundId = null;
   fillAdminForms();
+});
+document.getElementById("addSeasonCarBtn").addEventListener("click", addSeasonCarFromInput);
+document.getElementById("seasonCarInput").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    addSeasonCarFromInput();
+  }
+});
+document.getElementById("seasonCarInput").addEventListener("input", () => {
+  const status = document.getElementById("seasonCarsStatus");
+  status.classList.remove("error");
+  status.textContent = "";
+});
+document.getElementById("selectedSeasonCars").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-season-car-index]");
+  if (!button) return;
+  const season = getAdminSeason();
+  const index = Number(button.dataset.seasonCarIndex);
+  if (!season || !Number.isInteger(index) || index < 0 || index >= season.cars.length) return;
+  await updateSeasonCars(season.cars.filter((_, carIndex) => carIndex !== index));
 });
 document.getElementById("makeCurrentSeasonBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
@@ -2420,6 +2615,7 @@ document.getElementById("createSeasonBtn").addEventListener("click", async () =>
     label,
     schedule: [],
     results: {},
+    cars: normalizeSeasonCars(templateSeason?.cars || data.cars),
     pointsScale: structuredClone(templateSeason?.pointsScale || data.pointsScale || defaultData.pointsScale),
     drops: Number(templateSeason?.drops ?? data.drops) || 0,
     firstRaceDate,
@@ -2646,6 +2842,8 @@ initFirebase().then(() => {
   if (location.hash !== `#${initialSection}`) {
     history.replaceState({ section: initialSection }, "", `#${initialSection}`);
   }
+}).finally(() => {
+  document.getElementById("appLoadingScreen").classList.add("hidden");
 });
 
 if ("serviceWorker" in navigator && window.isSecureContext) {

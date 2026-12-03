@@ -16,6 +16,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
+  <div class="app-loading-screen" id="appLoadingScreen" role="status" aria-live="polite">
+    <div class="app-loading-content">
+      <span class="logo-mark">⚡</span>
+      <p>Loading league data…</p>
+    </div>
+  </div>
   <div class="bg-grid"></div>
 
   <header class="site-header">
@@ -141,6 +147,7 @@
                 <th>Round</th>
                 <th>Date &amp; local time</th>
                 <th>Track</th>
+                <th>Cars</th>
                 <th>Config</th>
                 <th>Status</th>
               </tr>
@@ -442,16 +449,31 @@
               <p class="muted small">Deleting a season permanently removes its rounds and results. If it is the public current season, the newest remaining season becomes current; deleting the last season leaves no current season.</p>
             </div>
             <div class="card">
+              <h3>Season cars</h3>
+              <p class="muted small">Selected cars apply to every round in the selected season. Add multiple included or custom cars.</p>
+              <div class="form-row">
+                <label for="seasonCarInput">Search or enter a car</label>
+                <input type="text" id="seasonCarInput" list="baseCarOptions" maxlength="160" autocomplete="off" placeholder="Type to search cars" />
+              </div>
+              <datalist id="baseCarOptions"></datalist>
+              <button type="button" class="btn primary" id="addSeasonCarBtn">Add car</button>
+              <div id="selectedSeasonCars" class="season-car-list" aria-live="polite"></div>
+              <p class="muted small" id="seasonCarsEmpty"></p>
+              <p class="muted small" id="seasonCarsStatus" role="status"></p>
+            </div>
+            <div class="card">
               <h3>Add a round</h3>
               <p class="muted small" id="addRoundSeasonContext"></p>
               <div class="form-row">
                 <label for="newRoundTrack">Track</label>
-                <input type="text" id="newRoundTrack" maxlength="100" />
+                <input type="text" id="newRoundTrack" list="baseTrackOptions" maxlength="100" autocomplete="off" placeholder="Type to search tracks" />
               </div>
               <div class="form-row">
                 <label for="newRoundConfig">Track configuration</label>
                 <input type="text" id="newRoundConfig" maxlength="100" />
               </div>
+              <p class="muted small">Suggestions are iRacing’s included content; custom names are allowed.</p>
+              <datalist id="baseTrackOptions"></datalist>
               <button type="button" class="btn primary" id="addRoundBtn">Add round</button>
             </div>
             <div class="card">
@@ -477,7 +499,7 @@
               </div>
               <div class="form-row">
                 <label for="editTrack">Track</label>
-                <input type="text" id="editTrack" />
+                <input type="text" id="editTrack" list="baseTrackOptions" autocomplete="off" />
               </div>
               <div class="form-row">
                 <label for="editConfig">Track configuration</label>
