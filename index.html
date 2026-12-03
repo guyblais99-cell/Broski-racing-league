@@ -120,21 +120,10 @@
         </div>
       </div>
 
-      <div class="two-col">
-        <div class="card">
-          <h2>League Snapshot</h2>
-          <ul class="info-list" id="leagueSnapshot">
-            <li><span>Series</span><strong>Broski Racing League</strong></li>
-            <li><span>Format</span><strong>Fixed setup · Weekly rounds</strong></li>
-            <li><span>Platform</span><strong>iRacing (official league)</strong></li>
-            <li><span>Communication</span><strong>On-site Comm Hub</strong></li>
-          </ul>
-        </div>
-        <div class="card">
-          <h2>How results work</h2>
-          <p class="muted">After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site.</p>
-          <p class="muted small">Future option: authenticated server-side pull from the iRacing Data API once credentials and a small backend are in place.</p>
-        </div>
+      <div class="card home-results-info">
+        <h2>How results work</h2>
+        <p class="muted">After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site.</p>
+        <p class="muted small">Future option: authenticated server-side pull from the iRacing Data API once credentials and a small backend are in place.</p>
       </div>
     </section>
 
@@ -343,7 +332,7 @@
           <div class="admin-grid">
             <div class="card">
               <h3>Upload race results</h3>
-              <p class="muted small">Paste or upload JSON from iRacing or use the simple results format.</p>
+              <p class="muted small">Choose the round, then paste or upload JSON. Uploading replaces that round’s results; standings and drivers update automatically by name.</p>
               <details class="help-details">
                 <summary>Supported JSON formats</summary>
                 <ul class="muted small">
@@ -386,27 +375,25 @@
         <div class="admin-tab-panel" data-admin-panel="events">
           <div class="admin-grid">
             <div class="card">
-              <h3>Create a season</h3>
-              <p class="muted small">Create an empty season, then set its weekly timing and add rounds.</p>
-              <div class="form-row">
-                <label for="newSeasonLabel">Season label</label>
-                <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" />
-              </div>
-              <button type="button" class="btn primary" id="createSeasonBtn">Create and activate season</button>
-            </div>
-            <div class="card">
-              <h3>Weekly race timing</h3>
-              <p class="muted small">Set the first race date and time once. Rounds repeat every 7 days.</p>
-              <div class="form-row">
-                <label for="seasonFirstRaceDate">First race date</label>
-                <input type="date" id="seasonFirstRaceDate" />
-              </div>
-              <div class="form-row">
-                <label for="seasonRaceTime">Start time (your local time)</label>
-                <input type="time" id="seasonRaceTime" />
-              </div>
-              <p class="muted small" id="seasonTimezoneHint"></p>
-              <button type="button" class="btn primary" id="saveSeasonTimingBtn">Save weekly timing</button>
+              <h3>Season setup</h3>
+              <details id="seasonSetupDetails">
+                <summary id="seasonSetupSummary">Create a season and set weekly timing</summary>
+                <p class="muted small">Enter a season label to create a season with this timing, or leave it blank to update timing for the active season. Rounds repeat every 7 days.</p>
+                <div class="form-row">
+                  <label for="newSeasonLabel">Season label</label>
+                  <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" />
+                </div>
+                <div class="form-row">
+                  <label for="seasonFirstRaceDate">First race date</label>
+                  <input type="date" id="seasonFirstRaceDate" />
+                </div>
+                <div class="form-row">
+                  <label for="seasonRaceTime">Start time (your local time)</label>
+                  <input type="time" id="seasonRaceTime" />
+                </div>
+                <p class="muted small" id="seasonTimezoneHint"></p>
+                <button type="button" class="btn primary" id="createSeasonBtn">Save season setup</button>
+              </details>
             </div>
             <div class="card">
               <h3>Add a round</h3>

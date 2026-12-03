@@ -332,6 +332,20 @@ main {
   margin-top: 0.2rem;
 }
 
+.stat-card .value.stat-name {
+  font-size: 1.1rem;
+}
+
+.admin-tab-panel details summary {
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-tab-panel details > p {
+  margin: 0.65rem 0 0.85rem;
+}
+
 .two-col {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -909,7 +923,25 @@ code {
 
 @media (max-width: 520px) {
   .stats-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+  }
+
+  .stat-card {
+    min-width: 0;
+    padding: 0.65rem 0.45rem;
+    text-align: center;
+  }
+
+  .stat-card .label {
+    font-size: 0.62rem;
+    letter-spacing: 0.03em;
+  }
+
+  .stat-card .value,
+  .stat-card .value.stat-name {
+    font-size: clamp(0.82rem, 3.4vw, 1.1rem);
+    overflow-wrap: anywhere;
   }
 
   .season-controls {
@@ -1041,6 +1073,15 @@ code {
 
 .season-results-card {
   margin-bottom: 1.5rem;
+}
+
+.home-results-info {
+  max-width: 760px;
+  margin-bottom: 1.5rem;
+}
+
+.home-results-info p:last-child {
+  margin-bottom: 0;
 }
 
 .season-results-card tbody tr:nth-child(1) {
