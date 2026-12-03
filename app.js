@@ -2856,11 +2856,9 @@ document.getElementById("hubComposeDetails").open =
 
 initFirebase().then(() => {
   refreshAll();
-  const initial = location.hash.replace("#", "") || "home";
-  const initialSection = document.getElementById(initial) ? initial : "home";
-  showSection(initialSection);
-  if (location.hash !== `#${initialSection}`) {
-    history.replaceState({ section: initialSection }, "", `#${initialSection}`);
+  showSection("home");
+  if (location.hash !== "#home") {
+    history.replaceState({ section: "home" }, "", "#home");
   }
 }).finally(() => {
   document.getElementById("appLoadingScreen").classList.add("hidden");

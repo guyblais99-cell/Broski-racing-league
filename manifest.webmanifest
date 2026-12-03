@@ -3,7 +3,7 @@
   "short_name": "Broski Racing",
   "description": "Broski Racing League schedule, standings, results, and league updates.",
   "id": "./",
-  "start_url": "./",
+  "start_url": "./#home",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
