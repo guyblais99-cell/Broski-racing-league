@@ -463,6 +463,10 @@ function listenMessages() {
     if (document.getElementById("hub").classList.contains("active")) {
       markHubTopicRead(hubReadTopic);
     }
+  }, (error) => {
+    console.error("Group Chat listener failed", error);
+    const status = document.getElementById("hubPostStatus");
+    if (status) status.textContent = "Group Chat could not sync. Check your connection and Firestore read rules.";
   });
 }
 
@@ -602,7 +606,7 @@ async function castDailyPollVote(optionIndex) {
 
 async function postMessage(name, text, topic) {
   if (useFirebase) {
-    await addDoc(collection(db, "messages"), { name, text, topic, ts: Date.now() });
+    await addDoc(collection(db, "messages"), { name, text, topic, ts: serverTimestamp() });
   } else {
     data.messages = data.messages || [];
     data.messages.push({ id: "m" + Date.now(), name, text, topic, ts: Date.now() });
@@ -2387,16 +2391,31 @@ document.getElementById("hubTopic").addEventListener("change", (event) => {
 
 document.getElementById("hubForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const form = e.currentTarget;
+  const status = document.getElementById("hubPostStatus");
+  const submitButton = form.querySelector('button[type="submit"]');
   const name = document.getElementById("hubName").value.trim();
   const text = document.getElementById("hubMessage").value.trim();
   const topic = document.getElementById("hubTopic").value;
   if (!name || !text) return;
   hubReadTopic = topic;
   document.getElementById("hubReadTopic").value = topic;
-  await postMessage(name, text, topic);
-  document.getElementById("hubMessage").value = "";
-  markHubTopicRead(topic);
-  renderHub();
+  submitButton.disabled = true;
+  status.textContent = "Posting…";
+  try {
+    await postMessage(name, text, topic);
+    document.getElementById("hubMessage").value = "";
+    markHubTopicRead(topic);
+    renderHub();
+    status.textContent = "";
+  } catch (error) {
+    console.error("Could not post Group Chat message", error);
+    status.textContent = error?.code === "permission-denied"
+      ? "Message not sent: Firestore denied the write. Publish the current firestore.rules."
+      : `Message not sent: ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
 document.getElementById("hubReadTopic").addEventListener("change", (event) => {
