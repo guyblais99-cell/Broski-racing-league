@@ -415,6 +415,19 @@
                 <p class="muted small" id="seasonTimezoneHint"></p>
                 <button type="button" class="btn primary" id="createSeasonBtn">Save selected season timing</button>
               </details>
+              <p class="muted small">Restore the built-in sample season as a separate season and make it current. Existing seasons are kept.</p>
+              <button type="button" class="btn ghost" id="restoreDemoSeasonBtn">Restore original demo season</button>
+            </div>
+            <div class="card">
+              <h3>Edit or delete selected season</h3>
+              <p class="muted small" id="editSeasonContext"></p>
+              <div class="form-row">
+                <label for="editSeasonLabel">Season name</label>
+                <input type="text" id="editSeasonLabel" maxlength="80" />
+              </div>
+              <button type="button" class="btn primary" id="saveSelectedSeasonBtn">Save season name</button>
+              <button type="button" class="btn danger" id="deleteSelectedSeasonBtn">Delete selected season</button>
+              <p class="muted small">Deleting a season permanently removes its rounds and results. If it is the public current season, the newest remaining season becomes current; deleting the last season leaves no current season.</p>
             </div>
             <div class="card">
               <h3>Add a round</h3>
@@ -437,6 +450,14 @@
                 <select id="editRoundSelect"></select>
               </div>
               <div class="form-row">
+                <label for="editDate">Race date</label>
+                <input type="date" id="editDate" />
+              </div>
+              <div class="form-row">
+                <label for="editTime">Start time</label>
+                <input type="time" id="editTime" />
+              </div>
+              <div class="form-row">
                 <label for="editTrack">Track</label>
                 <input type="text" id="editTrack" />
               </div>
@@ -453,6 +474,7 @@
                 </select>
               </div>
               <button type="button" class="btn primary" id="saveScheduleBtn">Save round</button>
+              <button type="button" class="btn danger" id="deleteRoundBtn">Delete round and results</button>
             </div>
           </div>
         </div>
@@ -525,10 +547,7 @@
                 <label for="leagueName">League name</label>
                 <input type="text" id="leagueName" />
               </div>
-              <div class="form-row">
-                <label for="seasonLabel">Active season label</label>
-                <input type="text" id="seasonLabel" />
-              </div>
+              <p class="muted small">The active season name is taken from the season marked current above.</p>
               <button type="button" class="btn primary" id="saveLeagueBtn">Save league info</button>
             </div>
             <div class="card">

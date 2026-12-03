@@ -6,6 +6,7 @@ let query, orderBy, where, limit, deleteDoc, writeBatch, serverTimestamp;
 
 const LOCAL_KEY = "broski_league_data_v1";
 const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";
+const DEMO_SEASON_ID = "season-original-demo-2025-26";
 
 const defaultData = {
   leagueName: "Broski Racing League",
@@ -108,7 +109,8 @@ function seasonSnapshot(id, label) {
 function syncActiveSeason() {
   const season = data.seasons?.find((item) => item.id === data.activeSeasonId);
   if (!season) return;
-  season.label = data.seasonLabel || season.label;
+  season.label = season.label || data.seasonLabel || defaultData.seasonLabel;
+  data.seasonLabel = season.label;
   season.schedule = structuredClone(data.schedule || []);
   season.results = structuredClone(data.results || {});
   season.pointsScale = structuredClone(data.pointsScale || defaultData.pointsScale);
@@ -128,6 +130,19 @@ function loadSeasonIntoActiveData(season) {
   data.firstRaceDate = season.firstRaceDate || season.schedule[0]?.date || "";
   data.raceTime = season.raceTime || "";
   data.timeZone = season.timeZone || getLocalTimeZone();
+}
+
+function clearActiveSeason() {
+  data.activeSeasonId = null;
+  data.seasonLabel = "";
+  data.schedule = [];
+  data.results = {};
+  data.pointsScale = structuredClone(defaultData.pointsScale);
+  data.drops = 0;
+  data.firstRaceDate = "";
+  data.raceTime = "";
+  data.timeZone = getLocalTimeZone();
+  selectedSeasonId = null;
 }
 
 function activateSeason(season) {
@@ -154,8 +169,18 @@ function ensureSeasonModel() {
     timeZone: season.timeZone || getLocalTimeZone()
   }));
   if (!data.seasons.length) {
+    if (data.activeSeasonId === null) {
+      clearActiveSeason();
+      adminSeasonId = null;
+      return;
+    }
     const id = data.activeSeasonId || "season-current";
     data.seasons.push(seasonSnapshot(id, data.seasonLabel || defaultData.seasonLabel));
+  }
+  if (data.activeSeasonId === null) {
+    clearActiveSeason();
+    if (!data.seasons.some((item) => item.id === adminSeasonId)) adminSeasonId = data.seasons[0]?.id || null;
+    return;
   }
   let activeSeason = data.seasons.find((item) => item.id === data.activeSeasonId);
   if (!activeSeason) activeSeason = data.seasons[0];
@@ -170,6 +195,10 @@ function createSeasonId(label) {
   let suffix = 2;
   while (data.seasons.some((season) => season.id === id)) id = `season-${base}-${suffix++}`;
   return id;
+}
+
+function getSeasonCreatedAt(season) {
+  return season.createdAt?.toMillis?.() || Number(season.createdAt) || 0;
 }
 
 function getSeasonById(id) {
@@ -292,7 +321,9 @@ async function loadFromFirestore() {
 
   const settings = settingsSnap.data() || {};
   data.leagueName = settings.leagueName || defaultData.leagueName;
-  data.seasonLabel = settings.seasonLabel || defaultData.seasonLabel;
+  data.seasonLabel = settings.activeSeasonId === null
+    ? ""
+    : settings.seasonLabel || defaultData.seasonLabel;
   data.pointsScale = settings.pointsScale || defaultData.pointsScale;
   data.drops = settings.drops ?? defaultData.drops;
   data.hubTopics = Array.isArray(settings.hubTopics) && settings.hubTopics.length
@@ -303,7 +334,6 @@ async function loadFromFirestore() {
   data.schedule = [];
   schedSnap.forEach((d) => data.schedule.push({ id: d.id, ...d.data() }));
   data.schedule.sort((a, b) => a.round - b.round);
-  if (!data.schedule.length) data.schedule = structuredClone(defaultData.schedule);
 
   const resSnap = await getDocs(collection(db, "results"));
   data.results = {};
@@ -314,12 +344,27 @@ async function loadFromFirestore() {
   const seasonsSnap = await getDocs(collection(db, "seasons"));
   data.seasons = seasonsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   if (!data.seasons.length) {
-    data.activeSeasonId = settings.activeSeasonId || "season-current";
-    data.seasons = [seasonSnapshot(data.activeSeasonId, data.seasonLabel)];
+    if (Object.prototype.hasOwnProperty.call(settings, "activeSeasonId") && settings.activeSeasonId === null) {
+      data.activeSeasonId = null;
+      data.schedule = [];
+      data.results = {};
+    } else {
+      data.activeSeasonId = settings.activeSeasonId || "season-current";
+      if (!data.schedule.length) data.schedule = structuredClone(defaultData.schedule);
+      data.seasons = [seasonSnapshot(data.activeSeasonId, data.seasonLabel)];
+    }
   } else {
-    data.activeSeasonId = settings.activeSeasonId || data.seasons[0].id;
-    const active = data.seasons.find((season) => season.id === data.activeSeasonId) || data.seasons[0];
-    activateSeason(active);
+    if (Object.prototype.hasOwnProperty.call(settings, "activeSeasonId") && settings.activeSeasonId === null) {
+      data.activeSeasonId = null;
+      data.schedule = [];
+      data.results = {};
+    } else {
+      data.activeSeasonId = data.seasons.some((season) => season.id === settings.activeSeasonId)
+        ? settings.activeSeasonId
+        : data.seasons[0].id;
+      const active = data.seasons.find((season) => season.id === data.activeSeasonId) || data.seasons[0];
+      activateSeason(active);
+    }
   }
   const dailyMessageSnap = await getDoc(doc(db, "dailyMessages", "current"));
   data.dailyMessage = dailyMessageSnap.exists() ? dailyMessageSnap.data() : null;
@@ -377,8 +422,13 @@ async function ensureFirestoreSeeded() {
 
 async function saveActiveSeason() {
   syncActiveSeason();
+  const activeSeason = data.seasons.find((item) => item.id === data.activeSeasonId);
+  if (!activeSeason) {
+    if (!useFirebase) saveLocal();
+    return;
+  }
   if (useFirebase) {
-    const { id, ...season } = data.seasons.find((item) => item.id === data.activeSeasonId);
+    const { id, ...season } = activeSeason;
     await setDoc(doc(db, "seasons", id), season);
   } else saveLocal();
 }
@@ -433,7 +483,7 @@ async function saveSettings() {
       doc(db, "league", "settings"),
       {
         leagueName: data.leagueName,
-        seasonLabel: data.seasonLabel,
+        seasonLabel: data.activeSeasonId ? data.seasonLabel : "",
         pointsScale: data.pointsScale,
         drops: data.drops,
         hubTopics: data.hubTopics,
@@ -719,6 +769,8 @@ function renderHome() {
       <div class="meta">${escapeHtml(upcoming.config || "")}</div>
       <div class="meta">${formatRaceDateTime(upcoming)}</div>
       <div style="margin-top:0.75rem"><span class="badge upcoming">Upcoming</span></div>`;
+  } else if (data.activeSeasonId === null) {
+    card.innerHTML = `<h3>No current season</h3><div class="meta">Add a season and make it current in Admin</div>`;
   } else {
     card.innerHTML = `<h3>Season complete</h3><div class="meta">No upcoming rounds</div>`;
   }
@@ -733,7 +785,7 @@ function renderHome() {
     .split(" ")
     .slice(0, 2)
     .join(" ");
-  document.getElementById("seasonEyebrow").textContent = data.seasonLabel || defaultData.seasonLabel;
+  document.getElementById("seasonEyebrow").textContent = data.seasonLabel || "No current season";
   renderDailyMessage();
 }
 
@@ -752,9 +804,13 @@ function renderSchedule() {
 
 function renderStandings() {
   const season = getSeasonById(selectedSeasonId);
-  const standings = computeStandings(season);
+  const standings = computeStandings(season || {});
   document.getElementById("standingsSeasonDescription").textContent =
-    `${season.label} · points after uploaded race results. Drop rules: ${season.drops || 0}.`;
+    season
+      ? `${season.label} · points after uploaded race results. Drop rules: ${season.drops || 0}.`
+      : data.seasons.length
+        ? "Select a season to view its standings."
+        : "No seasons are available yet.";
   document.querySelector("#standingsTable tbody").innerHTML = standings
     .map(
       (d, i) => `<tr>
@@ -1077,7 +1133,9 @@ function updateSeasonSetupButton() {
   const label = document.getElementById("newSeasonLabel").value.trim();
   document.getElementById("createSeasonBtn").textContent = label
     ? "Add season"
-    : "Save selected season timing";
+    : getAdminSeason()
+      ? "Save selected season timing"
+      : "Add season";
 }
 
 function fillAdminForms() {
@@ -1089,20 +1147,35 @@ function fillAdminForms() {
   adminSeasonSelect.innerHTML = seasonOptions;
   adminSeasonSelect.value = season?.id || "";
   document.getElementById("makeCurrentSeasonBtn").disabled = !season || season.id === data.activeSeasonId;
+  document.getElementById("editSeasonLabel").value = season?.label || "";
+  document.getElementById("editSeasonContext").textContent =
+    season ? `Editing ${season.label}.` : "Add a season before editing season details.";
+  document.getElementById("saveSelectedSeasonBtn").disabled = !season;
+  document.getElementById("deleteSelectedSeasonBtn").disabled = !season;
+  const restoreDemoButton = document.getElementById("restoreDemoSeasonBtn");
+  restoreDemoButton.disabled = data.seasons.some((item) => item.id === DEMO_SEASON_ID);
+  restoreDemoButton.textContent = restoreDemoButton.disabled
+    ? "Demo season already added"
+    : "Restore original demo season";
   document.getElementById("adminSeasonContext").textContent =
-    `Editing ${season?.label || "season"} · Public current season: ${data.seasonLabel || defaultData.seasonLabel}`;
-  const opts = (season?.schedule || [])
+    `Editing ${season?.label || "no season"} · Public current season: ${data.seasonLabel || "None"}`;
+  const schedule = season?.schedule || [];
+  const opts = schedule
     .slice()
     .sort((a, b) => a.round - b.round)
     .map((s) => `<option value="${s.id}">R${s.round} · ${escapeHtml(s.track)} (${s.status})</option>`)
     .join("");
   const emptyOption = `<option value="">No rounds in this season</option>`;
   document.getElementById("uploadRound").innerHTML = opts || emptyOption;
+  document.getElementById("uploadRound").disabled = !schedule.length;
   document.getElementById("editRoundSelect").innerHTML = opts || emptyOption;
+  document.getElementById("editRoundSelect").disabled = !schedule.length;
+  document.getElementById("saveScheduleBtn").disabled = !schedule.length;
+  document.getElementById("deleteRoundBtn").disabled = !schedule.length;
+  document.getElementById("addRoundBtn").disabled = !season;
   document.getElementById("pointsScale").value = (season?.pointsScale || []).join(",");
   document.getElementById("drops").value = season?.drops ?? 1;
   document.getElementById("leagueName").value = data.leagueName || "";
-  document.getElementById("seasonLabel").value = data.seasonLabel || "";
   document.getElementById("dailyMessageText").value = data.dailyMessage?.text || "";
   document.getElementById("dailyMessageIsPoll").checked = Boolean(data.dailyMessage?.isPoll);
   document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
@@ -1117,8 +1190,7 @@ function fillAdminForms() {
     ? `${season?.label || "Selected season"} · weekly timing set`
     : "Add a season and set weekly timing";
   document.getElementById("seasonSetupDetails").open = !hasSeasonTiming;
-  document.getElementById("eventActiveSeasonLabel").textContent = season?.label || defaultData.seasonLabel;
-  const schedule = season?.schedule || [];
+  document.getElementById("eventActiveSeasonLabel").textContent = season?.label || "No season selected";
   const nextRound = Math.max(0, ...schedule.map((item) => Number(item.round) || 0)) + 1;
   document.getElementById("addRoundSeasonContext").textContent =
     `Adds round ${nextRound} to ${season?.label || "the selected season"}, using its saved weekly timing.`;
@@ -1129,16 +1201,22 @@ function fillAdminForms() {
   const loadEdit = () => {
     const s = schedule.find((x) => x.id === editSel.value);
     if (!s) {
+      document.getElementById("editDate").value = "";
+      document.getElementById("editTime").value = "";
       document.getElementById("editTrack").value = "";
       document.getElementById("editConfig").value = "";
+      document.getElementById("editStatus").value = "upcoming";
       return;
     }
+    document.getElementById("editDate").value = s.date || "";
+    document.getElementById("editTime").value = s.time || "";
     document.getElementById("editTrack").value = s.track || "";
     document.getElementById("editConfig").value = s.config || "";
     document.getElementById("editStatus").value = s.status || "upcoming";
   };
   editSel.onchange = loadEdit;
   loadEdit();
+  updateSeasonSetupButton();
 }
 
 function normalizeResults(raw, season = getAdminSeason()) {
@@ -1404,6 +1482,77 @@ document.getElementById("addSeasonBtn").addEventListener("click", () => {
   details.open = true;
   document.getElementById("newSeasonLabel").focus();
 });
+document.getElementById("restoreDemoSeasonBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  if (data.seasons.some((season) => season.id === DEMO_SEASON_ID)) {
+    return alert("The original demo season is already in your season list. Select it and choose Make current if you want to use it.");
+  }
+  if (!confirm("Restore the built-in 2025–26 demo season with its sample schedule and results, and make it current? Existing seasons will be kept.")) return;
+
+  const previousActiveSeasonId = data.activeSeasonId;
+  const previousAdminSeasonId = adminSeasonId;
+  const schedule = defaultData.schedule.map((round) => ({
+    ...structuredClone(round),
+    id: `${DEMO_SEASON_ID}-r${round.round}`
+  }));
+  const results = {};
+  defaultData.schedule.forEach((round) => {
+    const entries = defaultData.results[round.id];
+    if (entries) results[`${DEMO_SEASON_ID}-r${round.round}`] = structuredClone(entries);
+  });
+  const season = {
+    id: DEMO_SEASON_ID,
+    label: defaultData.seasonLabel,
+    schedule,
+    results,
+    pointsScale: structuredClone(defaultData.pointsScale),
+    drops: defaultData.drops,
+    firstRaceDate: schedule[0]?.date || "",
+    raceTime: "",
+    timeZone: getLocalTimeZone(),
+    createdAt: Date.now()
+  };
+  try {
+    if (useFirebase) {
+      const batch = writeBatch(db);
+      schedule.forEach((round) => {
+        const { id, ...roundData } = round;
+        batch.set(doc(db, "schedule", id), roundData);
+      });
+      Object.entries(results).forEach(([roundId, entries]) => {
+        batch.set(doc(db, "results", roundId), { entries });
+      });
+      const { id, ...seasonData } = season;
+      batch.set(doc(db, "seasons", id), seasonData);
+      batch.set(doc(db, "league", "settings"), {
+        activeSeasonId: id,
+        seasonLabel: season.label,
+        pointsScale: season.pointsScale,
+        drops: season.drops
+      }, { merge: true });
+      await batch.commit();
+    }
+    data.seasons.push(season);
+    activateSeason(season);
+    adminSeasonId = season.id;
+    if (!useFirebase) saveLocal();
+  } catch (error) {
+    data.seasons = data.seasons.filter((item) => item.id !== DEMO_SEASON_ID);
+    const previousSeason = data.seasons.find((item) => item.id === previousActiveSeasonId);
+    if (previousSeason) activateSeason(previousSeason);
+    else clearActiveSeason();
+    adminSeasonId = data.seasons.some((item) => item.id === previousAdminSeasonId)
+      ? previousAdminSeasonId
+      : previousSeason?.id || null;
+    fillAdminForms();
+    console.error("Could not restore the demo season", error);
+    return alert(`Could not restore the demo season: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  selectedRoundId = null;
+  refreshAll();
+  fillAdminForms();
+  alert("The built-in demo season was restored and is now current. Your existing seasons were kept.");
+});
 document.getElementById("newSeasonLabel").addEventListener("input", updateSeasonSetupButton);
 document.getElementById("adminSeasonSelect").addEventListener("change", (event) => {
   adminSeasonId = event.target.value;
@@ -1422,8 +1571,9 @@ document.getElementById("makeCurrentSeasonBtn").addEventListener("click", async 
     await saveSettings();
   } catch (error) {
     console.error("Could not make season current", error);
-    const previousSeason = getSeasonById(previousActiveSeasonId);
+    const previousSeason = data.seasons.find((item) => item.id === previousActiveSeasonId);
     if (previousSeason) activateSeason(previousSeason);
+    else clearActiveSeason();
     adminSeasonId = season.id;
     let rollbackFailed = false;
     try {
@@ -1441,6 +1591,114 @@ document.getElementById("makeCurrentSeasonBtn").addEventListener("click", async 
   refreshAll();
   fillAdminForms();
   alert(`${season.label} is now the public current season.`);
+});
+
+document.getElementById("saveSelectedSeasonBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
+  const label = document.getElementById("editSeasonLabel").value.trim();
+  if (!label) return alert("Enter a season name.");
+  const previousLabel = season.label;
+  season.label = label;
+  try {
+    await saveAdminSeason(season);
+  } catch (error) {
+    season.label = previousLabel;
+    if (season.id === data.activeSeasonId) loadSeasonIntoActiveData(season);
+    fillAdminForms();
+    console.error("Could not rename season", error);
+    return alert(`Could not save season name: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  refreshAll();
+  fillAdminForms();
+  alert("Season name saved.");
+});
+
+document.getElementById("deleteSelectedSeasonBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
+  const deletingCurrent = season.id === data.activeSeasonId;
+  const remaining = data.seasons.filter((item) => item.id !== season.id);
+  const nextCurrent = deletingCurrent
+    ? remaining.slice().sort((a, b) => getSeasonCreatedAt(b) - getSeasonCreatedAt(a))[0] || null
+    : null;
+  const consequence = deletingCurrent
+    ? nextCurrent
+      ? ` ${nextCurrent.label} will become the public current season.`
+      : " No seasons will remain, and the public pages will show no current season."
+    : "";
+  if (!confirm(`Permanently delete "${season.label}" and its rounds/results?${consequence}`)) return;
+
+  syncActiveSeason();
+  try {
+    if (useFirebase) {
+      const seasonRoundIds = new Set([
+        ...(season.schedule || []).map((round) => round?.id).filter(Boolean),
+        ...Object.keys(season.results || {})
+      ]);
+      const unusedScheduleIds = Array.from(seasonRoundIds).filter((roundId) =>
+        !remaining.some((item) =>
+          item.schedule?.some((round) => round.id === roundId) ||
+          Object.prototype.hasOwnProperty.call(item.results || {}, roundId)
+        )
+      );
+      const unusedResultIds = Array.from(seasonRoundIds).filter((roundId) =>
+        !remaining.some((item) =>
+          item.schedule?.some((round) => round.id === roundId) ||
+          Object.prototype.hasOwnProperty.call(item.results || {}, roundId)
+        )
+      );
+      const operations = [
+        ...Array.from(unusedScheduleIds, (id) => ({ type: "delete", ref: doc(db, "schedule", id) })),
+        ...Array.from(unusedResultIds, (id) => ({ type: "delete", ref: doc(db, "results", id) })),
+        { type: "delete", ref: doc(db, "seasons", season.id) }
+      ];
+      if (deletingCurrent) {
+        operations.push({
+          type: "set",
+          ref: doc(db, "league", "settings"),
+          value: {
+            activeSeasonId: nextCurrent?.id || null,
+            seasonLabel: nextCurrent?.label || "",
+            pointsScale: nextCurrent?.pointsScale || defaultData.pointsScale,
+            drops: Number(nextCurrent?.drops) || 0
+          }
+        });
+      }
+      for (let offset = 0; offset < operations.length; offset += 500) {
+        const batch = writeBatch(db);
+        operations.slice(offset, offset + 500).forEach((operation) => {
+          if (operation.type === "delete") batch.delete(operation.ref);
+          else batch.set(operation.ref, operation.value, { merge: true });
+        });
+        await batch.commit();
+      }
+    } else {
+      data.seasons = remaining;
+    }
+
+    data.seasons = remaining;
+    if (deletingCurrent) {
+      if (nextCurrent) activateSeason(nextCurrent);
+      else clearActiveSeason();
+    }
+    if (!data.seasons.some((item) => item.id === adminSeasonId)) {
+      adminSeasonId = data.seasons.find((item) => item.id === data.activeSeasonId)?.id || data.seasons[0]?.id || null;
+    }
+    if (!data.seasons.some((item) => item.id === selectedSeasonId)) {
+      selectedSeasonId = data.seasons.find((item) => item.id === data.activeSeasonId)?.id || data.seasons[0]?.id || null;
+    }
+    selectedRoundId = null;
+    if (!useFirebase) saveLocal();
+    refreshAll();
+    fillAdminForms();
+    alert(`Deleted ${season.label}.`);
+  } catch (error) {
+    console.error("Could not delete season", error);
+    alert(`Could not delete season: ${error instanceof Error ? error.message : String(error)}`);
+  }
 });
 
 document.getElementById("addHubTopicBtn").addEventListener("click", async () => {
@@ -1772,13 +2030,99 @@ document.getElementById("saveScheduleBtn").addEventListener("click", async () =>
   const id = document.getElementById("editRoundSelect").value;
   const s = season.schedule.find((x) => x.id === id);
   if (!s) return;
+  const date = document.getElementById("editDate").value;
+  const time = document.getElementById("editTime").value;
+  if (!date) return alert("Set the race date.");
+  let startAt = null;
+  const timeZone = s.timeZone || season.timeZone || getLocalTimeZone();
+  if (time) {
+    startAt = getRaceStartAt(date, time, timeZone);
+    if (!startAt) return alert("Could not schedule this race time. Check the date, time, and daylight-saving transition.");
+  }
+  const previous = { ...s };
+  s.date = date;
+  if (time) {
+    s.time = time;
+    s.timeZone = timeZone;
+    s.startAt = startAt;
+  } else {
+    s.time = "";
+    s.timeZone = "";
+    s.startAt = "";
+  }
   s.track = document.getElementById("editTrack").value.trim();
   s.config = document.getElementById("editConfig").value.trim();
   s.status = document.getElementById("editStatus").value;
-  await saveScheduleItem(s, season);
+  try {
+    await saveScheduleItem(s, season);
+  } catch (error) {
+    const roundIndex = season.schedule.findIndex((item) => item.id === id);
+    if (roundIndex >= 0) season.schedule[roundIndex] = previous;
+    if (season.id === data.activeSeasonId) loadSeasonIntoActiveData(season);
+    fillAdminForms();
+    console.error("Could not save schedule item", error);
+    return alert(`Could not save round: ${error instanceof Error ? error.message : String(error)}`);
+  }
   refreshAll();
   fillAdminForms();
   alert("Schedule updated.");
+});
+
+document.getElementById("deleteRoundBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
+  const id = document.getElementById("editRoundSelect").value;
+  const round = season.schedule.find((item) => item.id === id);
+  if (!round) return;
+  if (!confirm(`Permanently delete R${round.round} · ${round.track} and its uploaded results?`)) return;
+
+  const previousSchedule = structuredClone(season.schedule);
+  const previousResults = structuredClone(season.results);
+  season.schedule = season.schedule.filter((item) => item.id !== id);
+  delete season.results[id];
+  if (season.id === data.activeSeasonId) loadSeasonIntoActiveData(season);
+  try {
+    if (useFirebase) {
+      const batch = writeBatch(db);
+      const scheduleUsedElsewhere = data.seasons.some((item) =>
+        item.id !== season.id && (
+          item.schedule?.some((other) => other.id === id) ||
+          Object.prototype.hasOwnProperty.call(item.results || {}, id)
+        )
+      );
+      const resultsUsedElsewhere = data.seasons.some((item) =>
+        item.id !== season.id && (
+          item.schedule?.some((other) => other.id === id) ||
+          Object.prototype.hasOwnProperty.call(item.results || {}, id)
+        )
+      );
+      if (!scheduleUsedElsewhere) batch.delete(doc(db, "schedule", id));
+      if (!resultsUsedElsewhere) batch.delete(doc(db, "results", id));
+      const { id: seasonId, ...seasonData } = season;
+      batch.set(doc(db, "seasons", seasonId), seasonData);
+      if (season.id === data.activeSeasonId) {
+        batch.set(doc(db, "league", "settings"), {
+          activeSeasonId: season.id,
+          seasonLabel: season.label,
+          pointsScale: season.pointsScale,
+          drops: season.drops
+        }, { merge: true });
+      }
+      await batch.commit();
+    } else saveLocal();
+  } catch (error) {
+    season.schedule = previousSchedule;
+    season.results = previousResults;
+    if (season.id === data.activeSeasonId) loadSeasonIntoActiveData(season);
+    fillAdminForms();
+    console.error("Could not delete round", error);
+    return alert(`Could not delete round: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  selectedRoundId = null;
+  refreshAll();
+  fillAdminForms();
+  alert(`Round ${round.round} and its results were deleted.`);
 });
 
 document.getElementById("addRoundBtn").addEventListener("click", async () => {
@@ -1828,7 +2172,7 @@ document.getElementById("createSeasonBtn").addEventListener("click", async () =>
 
   if (!label) {
     const season = getAdminSeason();
-    if (!season) return alert("Choose a season in Admin first.");
+    if (!season) return alert("Enter a season name to add one, or choose a season to update its timing.");
     const updatedSchedule = season.schedule.map((race) => {
       const date = getWeeklyRaceDate(firstRaceDate, Number(race.round));
       const startAt = date && getRaceStartAt(date, raceTime, timeZone);
@@ -1902,7 +2246,9 @@ document.getElementById("createSeasonBtn").addEventListener("click", async () =>
   document.getElementById("newSeasonLabel").value = "";
   refreshAll();
   fillAdminForms();
-  alert(`${label} added. The public current season remains ${data.seasonLabel}.`);
+  alert(data.activeSeasonId
+    ? `${label} added. The public current season remains ${data.seasonLabel}.`
+    : `${label} added. There is no public current season; use Make current when ready.`);
   document.getElementById("newRoundTrack").focus();
 });
 
@@ -1925,7 +2271,6 @@ document.getElementById("savePointsBtn").addEventListener("click", async () => {
 document.getElementById("saveLeagueBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
   data.leagueName = document.getElementById("leagueName").value.trim() || data.leagueName;
-  data.seasonLabel = document.getElementById("seasonLabel").value.trim() || data.seasonLabel;
   await saveSettings();
   if (!useFirebase) saveLocal();
   refreshAll();
