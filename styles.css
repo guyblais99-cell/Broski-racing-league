@@ -516,12 +516,14 @@ main {
 
 @media (max-width: 700px) {
   #scheduleTable,
-  #standingsTable {
+  #standingsTable,
+  #homeStandingsTable {
     display: block;
   }
 
   #scheduleTable thead,
-  #standingsTable thead {
+  #standingsTable thead,
+  #homeStandingsTable thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -534,45 +536,92 @@ main {
   }
 
   #scheduleTable tbody,
-  #standingsTable tbody {
+  #standingsTable tbody,
+  #homeStandingsTable tbody {
     display: grid;
-    gap: 0.7rem;
+    gap: 0.45rem;
   }
 
-  #scheduleTable tbody tr,
-  #standingsTable tbody tr {
+  #scheduleTable tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.1rem 0.8rem;
-    padding: 0.55rem 0.75rem;
+    grid-template-areas:
+      "round status"
+      "date date"
+      "track config";
+    gap: 0 0.6rem;
+    padding: 0.3rem 0.55rem;
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--bg-elevated);
   }
 
-  #standingsTable tbody tr:first-child {
+  #scheduleTable td:nth-child(1) { grid-area: round; }
+  #scheduleTable td:nth-child(2) { grid-area: date; }
+  #scheduleTable td:nth-child(3) { grid-area: track; }
+  #scheduleTable td:nth-child(4) { grid-area: config; }
+  #scheduleTable td:nth-child(5) { grid-area: status; }
+
+  #standingsTable tbody tr,
+  #homeStandingsTable tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 0.55rem;
+    padding: 0.3rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-elevated);
+  }
+
+  #standingsTable td:nth-child(2),
+  #homeStandingsTable td:nth-child(2) {
+    grid-column: span 2;
+  }
+
+  #homeStandingsTable td[colspan] {
+    grid-column: 1 / -1;
+  }
+
+  #standingsTable tbody tr:first-child,
+  #homeStandingsTable tbody tr:first-child {
     background: linear-gradient(90deg, rgba(255, 59, 59, 0.12), var(--bg-elevated));
   }
 
   #scheduleTable td,
-  #standingsTable td {
+  #standingsTable td,
+  #homeStandingsTable td {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 0.12rem;
-    padding: 0.45rem 0.2rem;
+    gap: 0.02rem;
+    padding: 0.2rem 0.1rem;
     border: 0;
+    font-size: 0.82rem;
+    line-height: 1.2;
     overflow-wrap: anywhere;
   }
 
+  #scheduleTable td {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem;
+  }
+
   #scheduleTable td::before,
-  #standingsTable td::before {
+  #standingsTable td::before,
+  #homeStandingsTable td::before {
+    flex-shrink: 0;
     color: var(--muted);
     content: attr(data-label);
-    font-size: 0.66rem;
+    font-size: 0.58rem;
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
+  }
+
+  #homeStandingsTable td[colspan]::before {
+    content: none;
   }
 }
 

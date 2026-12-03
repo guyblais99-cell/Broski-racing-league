@@ -1294,13 +1294,13 @@ function renderPodiumAndHomeStandings() {
       tbody.innerHTML = list
         .map(
           (d, i) => `<tr>
-          <td class="pos-${i + 1 <= 3 ? i + 1 : ""}">${i + 1}</td>
-          <td>${escapeHtml(d.name)}</td>
-          <td><strong>${d.points}</strong></td>
-          <td>${d.wins}</td>
-          <td>${d.podiums}</td>
-          <td>${d.starts}</td>
-          <td>${d.best}</td>
+          <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
+          <td data-label="Driver">${escapeHtml(d.name)}</td>
+          <td data-label="Points"><strong>${d.points}</strong></td>
+          <td data-label="Wins">${d.wins}</td>
+          <td data-label="Podiums">${d.podiums}</td>
+          <td data-label="Starts">${d.starts}</td>
+          <td data-label="Best finish">${d.best}</td>
         </tr>`
         )
         .join("");
