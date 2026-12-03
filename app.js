@@ -6,6 +6,7 @@ let query, orderBy, where, limit, deleteDoc, writeBatch, serverTimestamp;
 
 const LOCAL_KEY = "broski_league_data_v1";
 const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";
+const HUB_NAME_KEY = "broski_group_chat_display_name_v1";
 const DEMO_SEASON_ID = "season-original-demo-2025-26";
 
 const defaultData = {
@@ -1066,7 +1067,6 @@ function renderDrivers() {
 
 function renderHub() {
   const feed = document.getElementById("hubFeed");
-  const topicSelect = document.getElementById("hubTopic");
   const readTopicSelect = document.getElementById("hubReadTopic");
   const topics = data.hubTopics || defaultData.hubTopics;
   initializeHubReadState();
@@ -1082,14 +1082,6 @@ function renderHub() {
     ...topics,
     ...(data.messages || []).map((message) => message.topic || "General")
   ])];
-  const topicOptions = topics
-    .map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`)
-    .join("");
-  if (topicSelect) {
-    const currentTopic = topicSelect.value;
-    topicSelect.innerHTML = topicOptions;
-    topicSelect.value = topics.includes(currentTopic) ? currentTopic : topics[0];
-  }
   if (readTopicSelect) {
     const currentReadTopic = hubReadTopic || readTopicSelect.value;
     readTopicSelect.innerHTML = readTopics
@@ -1118,6 +1110,24 @@ function renderHub() {
     .join("")
     : `<p class="muted">No messages in ${escapeHtml(hubReadTopic)} yet. Start the conversation by posting a message.</p>`;
   updateHubUnreadIndicators();
+}
+
+function loadHubDisplayName() {
+  try {
+    document.getElementById("hubName").value = localStorage.getItem(HUB_NAME_KEY) || "";
+  } catch (error) {
+    console.error("Could not load saved Group Chat display name", error);
+  }
+}
+
+function persistHubDisplayName(name) {
+  const displayName = name.trim();
+  if (!displayName) return;
+  try {
+    localStorage.setItem(HUB_NAME_KEY, displayName);
+  } catch (error) {
+    console.error("Could not save Group Chat display name", error);
+  }
 }
 
 function persistHubReadState() {
@@ -2793,12 +2803,9 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
   e.target.value = "";
 });
 
-document.getElementById("hubTopic").addEventListener("change", (event) => {
-  hubReadTopic = event.target.value;
-  document.getElementById("hubReadTopic").value = hubReadTopic;
-  markHubTopicRead(hubReadTopic);
-  renderHub();
-});
+const hubNameInput = document.getElementById("hubName");
+loadHubDisplayName();
+hubNameInput.addEventListener("change", () => persistHubDisplayName(hubNameInput.value));
 
 document.getElementById("hubForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -2807,10 +2814,10 @@ document.getElementById("hubForm").addEventListener("submit", async (e) => {
   const submitButton = form.querySelector('button[type="submit"]');
   const name = document.getElementById("hubName").value.trim();
   const text = document.getElementById("hubMessage").value.trim();
-  const topic = document.getElementById("hubTopic").value;
+  const topic = document.getElementById("hubReadTopic").value;
   if (!name || !text) return;
+  persistHubDisplayName(name);
   hubReadTopic = topic;
-  document.getElementById("hubReadTopic").value = topic;
   submitButton.disabled = true;
   status.textContent = "Posting…";
   try {
@@ -2850,9 +2857,6 @@ function showSectionFromLocation() {
 
 window.addEventListener("hashchange", showSectionFromLocation);
 window.addEventListener("popstate", showSectionFromLocation);
-
-document.getElementById("hubComposeDetails").open =
-  !window.matchMedia("(max-width: 760px)").matches;
 
 initFirebase().then(() => {
   refreshAll();
