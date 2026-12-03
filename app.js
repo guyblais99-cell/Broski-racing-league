@@ -1069,6 +1069,15 @@ function renderHub() {
   const topicSelect = document.getElementById("hubTopic");
   const readTopicSelect = document.getElementById("hubReadTopic");
   const topics = data.hubTopics || defaultData.hubTopics;
+  initializeHubReadState();
+  const unreadCountsByTopic = new Map();
+  if (hubMessageSourceReady) {
+    (data.messages || []).forEach((message) => {
+      if (hubSeenMessageIds.has(message.id)) return;
+      const topic = message.topic || "General";
+      unreadCountsByTopic.set(topic, (unreadCountsByTopic.get(topic) || 0) + 1);
+    });
+  }
   const readTopics = [...new Set([
     ...topics,
     ...(data.messages || []).map((message) => message.topic || "General")
@@ -1084,7 +1093,11 @@ function renderHub() {
   if (readTopicSelect) {
     const currentReadTopic = hubReadTopic || readTopicSelect.value;
     readTopicSelect.innerHTML = readTopics
-      .map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`)
+      .map((topic) => {
+        const unreadCount = unreadCountsByTopic.get(topic) || 0;
+        const label = unreadCount ? `${topic} [${unreadCount}]` : topic;
+        return `<option value="${escapeHtml(topic)}">${escapeHtml(label)}</option>`;
+      })
       .join("");
     hubReadTopic = readTopics.includes(currentReadTopic) ? currentReadTopic : readTopics[0];
     readTopicSelect.value = hubReadTopic;
