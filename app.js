@@ -866,6 +866,7 @@ function formatRaceDateTime(race) {
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
+    hour12: true,
     timeZoneName: "short"
   });
 }
@@ -916,6 +917,8 @@ function renderHome() {
 }
 
 function renderSchedule() {
+  document.getElementById("scheduleHeading").textContent =
+    data.seasonLabel ? `Schedule: ${data.seasonLabel}` : "Schedule";
   document.querySelector("#scheduleTable tbody").innerHTML = data.schedule
     .slice()
     .sort((a, b) => a.round - b.round)
