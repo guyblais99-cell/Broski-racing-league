@@ -99,8 +99,8 @@ The cached app shell can open without a connection; Firebase data still requires
 
 - Mobile navigation — browser Back returns to the previous in-app section before leaving the app
 - Home — next race, quick stats
-- Schedule — set a season’s first race date and local start time once; later rounds repeat weekly, and visitors see race times in their own time zone
-- Standings — per-season points; with five scheduled events and one drop, each driver's best four scores count, with missed events scoring zero
+- Schedule — set a season’s first race date and local start time once; later rounds repeat weekly, visitors see race times in their own time zone, and schedule rows become cards on mobile
+- Standings — per-season points; with five scheduled events and one drop, each driver's best four scores count, with missed events scoring zero; standings become cards on mobile
 - Results — per-round tables from uploads
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls

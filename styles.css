@@ -514,6 +514,68 @@ main {
   background: linear-gradient(90deg, rgba(255, 59, 59, 0.12), transparent);
 }
 
+@media (max-width: 700px) {
+  #scheduleTable,
+  #standingsTable {
+    display: block;
+  }
+
+  #scheduleTable thead,
+  #standingsTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  #scheduleTable tbody,
+  #standingsTable tbody {
+    display: grid;
+    gap: 0.7rem;
+  }
+
+  #scheduleTable tbody tr,
+  #standingsTable tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.1rem 0.8rem;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-elevated);
+  }
+
+  #standingsTable tbody tr:first-child {
+    background: linear-gradient(90deg, rgba(255, 59, 59, 0.12), var(--bg-elevated));
+  }
+
+  #scheduleTable td,
+  #standingsTable td {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.12rem;
+    padding: 0.45rem 0.2rem;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  #scheduleTable td::before,
+  #standingsTable td::before {
+    color: var(--muted);
+    content: attr(data-label);
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

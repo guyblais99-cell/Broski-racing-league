@@ -814,8 +814,9 @@ function renderSchedule() {
     .sort((a, b) => a.round - b.round)
     .map(
       (s) => `<tr>
-      <td>R${s.round}</td><td>${formatRaceDateTime(s)}</td><td>${escapeHtml(s.track)}</td>
-      <td>${escapeHtml(s.config || "")}</td><td><span class="badge ${s.status}">${s.status}</span></td>
+      <td data-label="Round">R${s.round}</td><td data-label="Date &amp; time">${formatRaceDateTime(s)}</td>
+      <td data-label="Track">${escapeHtml(s.track)}</td><td data-label="Config">${escapeHtml(s.config || "")}</td>
+      <td data-label="Status"><span class="badge ${s.status}">${s.status}</span></td>
     </tr>`
     )
     .join("");
@@ -835,9 +836,10 @@ function renderStandings() {
   document.querySelector("#standingsTable tbody").innerHTML = standings
     .map(
       (d, i) => `<tr>
-      <td class="pos-${i + 1 <= 3 ? i + 1 : ""}">${i + 1}</td>
-      <td>${escapeHtml(d.name)}</td><td><strong>${d.points}</strong></td>
-      <td>${d.wins}</td><td>${d.podiums}</td><td>${d.starts}</td><td>${d.best}</td>
+      <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
+      <td data-label="Driver">${escapeHtml(d.name)}</td><td data-label="Points"><strong>${d.points}</strong></td>
+      <td data-label="Wins">${d.wins}</td><td data-label="Podiums">${d.podiums}</td>
+      <td data-label="Starts">${d.starts}</td><td data-label="Best finish">${d.best}</td>
     </tr>`
     )
     .join("");
