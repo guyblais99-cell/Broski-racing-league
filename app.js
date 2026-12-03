@@ -1996,7 +1996,7 @@ document.getElementById("closeProtestBtn").addEventListener("click", () => docum
 document.getElementById("cancelProtestBtn").addEventListener("click", () => document.getElementById("protestDialog").close());
 document.getElementById("protestForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const form = event.currentTarget;
+  const form = document.getElementById("protestForm");
   const status = document.getElementById("protestStatus");
   const season = getSeasonById(selectedSeasonId);
   const round = season?.schedule.find((item) => item.id === document.getElementById("protestRound").value);
@@ -2029,16 +2029,27 @@ document.getElementById("protestForm").addEventListener("submit", async (event) 
       data.protests = [...(data.protests || []), { ...protest, id: `p${Date.now()}` }];
       saveLocal();
     }
-    form.reset();
-    status.textContent = "Protest sent to the league admins.";
-    if (!useFirebase && document.getElementById("adminPanel").classList.contains("hidden") === false) renderAdminProtests();
-    window.setTimeout(() => document.getElementById("protestDialog").close(), 1100);
   } catch (error) {
     console.error("Could not submit protest", error);
     status.textContent = `Could not send protest: ${error.message || String(error)}`;
-  } finally {
     submit.disabled = false;
+    return;
   }
+  status.textContent = "Protest sent to the league admins.";
+  try {
+    form.reset();
+  } catch (error) {
+    console.error("Protest was saved, but the form could not be reset", error);
+  }
+  if (!useFirebase && document.getElementById("adminPanel").classList.contains("hidden") === false) {
+    try {
+      renderAdminProtests();
+    } catch (error) {
+      console.error("Protest was saved, but the admin list could not be refreshed", error);
+    }
+  }
+  window.setTimeout(() => document.getElementById("protestDialog").close(), 1100);
+  submit.disabled = false;
 });
 
 document.getElementById("dailyMessageIsPoll").addEventListener("change", (event) => {
