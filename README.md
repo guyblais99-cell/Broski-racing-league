@@ -2,7 +2,7 @@
 
 Static iRacing league site with **optional Firebase** (free Spark plan) for live shared data.
 
-Works offline/local first. Turn on Firebase when you’re ready so every visitor sees the same schedule, results, standings, and Comm Hub.
+Works offline/local first. Turn on Firebase when you’re ready so every visitor sees the same schedule, results, standings, and Group Chat.
 
 ---
 
@@ -55,7 +55,7 @@ Rules summary:
 - Everyone can **read** seasons and daily messages; signed-in admins manage them
 - Anyone can cast an immutable poll vote; the browser limits each visitor to one vote per poll
 - Only **signed-in admin** can change schedule / results / settings
-- Anyone can **post** to Comm Hub (length-limited)
+- Anyone can **post** to Group Chat (length-limited)
 
 ### 4. First load
 
@@ -104,9 +104,9 @@ The cached app shell can open without a connection; Firebase data still requires
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls
 - Drivers — roster from results
-- Comm Hub — shared message board with admin-managed topics
+- Group Chat — separate topic boards; choosing a posting topic opens that board, the mobile composer collapses by default, and Admin can delete selected messages or clear history
 - Standings — public protest form; submissions are available to admins in the Community section
-- Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings
+- Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings; seasons can be managed separately and made public current explicitly
 
 ### Results JSON upload
 

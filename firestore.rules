@@ -41,7 +41,7 @@ service cloud.firestore {
         && request.resource.data.optionIndex < get(/databases/$(database)/documents/dailyMessages/current).data.options.size();
       allow update, delete: if false;
     }
-    // Anyone can post to the Comm Hub; only signed-in admin can delete
+    // Anyone can post to Group Chat; only signed-in admin can delete
     match /messages/{doc} {
       allow read: if true;
       allow create: if true

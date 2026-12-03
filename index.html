@@ -33,7 +33,7 @@
         <a href="#standings" class="nav-link" data-section="standings">Standings</a>
         <a href="#results" class="nav-link" data-section="results">Results</a>
         <a href="#drivers" class="nav-link" data-section="drivers">Drivers</a>
-        <a href="#hub" class="nav-link" data-section="hub">Comm Hub</a>
+        <a href="#hub" class="nav-link" data-section="hub">Group Chat <span id="hubUnreadBadge" class="hub-unread-badge" hidden></span></a>
         <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
       </nav>
       <button class="mobile-toggle" id="mobileToggle" aria-label="Menu">☰</button>
@@ -45,7 +45,7 @@
     <section id="home" class="section active">
       <div class="hero">
         <div class="hero-content">
-          <p class="eyebrow" id="seasonEyebrow">Season 2025–26 · Road</p>
+          <p class="eyebrow" id="seasonEyebrow">Season 2025–26</p>
           <h1>Clean racing.<br />Hard competition.<br />Good people.</h1>
           <p class="hero-lead">Broski Racing League is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required.</p>
           <div class="hero-actions">
@@ -254,36 +254,45 @@
       <div class="drivers-grid" id="driversGrid"></div>
     </section>
 
-    <!-- COMM HUB -->
+    <!-- GROUP CHAT -->
     <section id="hub" class="section">
       <div class="section-head">
-        <h1>Communication Hub</h1>
-        <p class="muted">League announcements, race notes, and discussion — no Discord required.</p>
+        <h1>Group Chat</h1>
+        <p class="muted">Choose a topic to read its chat, or post a message to start a conversation.</p>
       </div>
       <div class="hub-layout">
         <div class="card">
-          <h3>Post a message</h3>
-          <form id="hubForm" class="hub-form">
-            <div class="form-row">
-              <label>Display name</label>
-              <input type="text" id="hubName" maxlength="32" placeholder="Your name" required />
-            </div>
-            <div class="form-row">
-              <label for="hubTopic">Topic</label>
-              <select id="hubTopic"></select>
-            </div>
-            <div class="form-row">
-              <label>Message</label>
-              <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter…" required></textarea>
-            </div>
-            <button type="submit" class="btn primary">Post</button>
-          </form>
+          <details id="hubComposeDetails" class="hub-compose-details" open>
+            <summary>Post to Group Chat</summary>
+            <form id="hubForm" class="hub-form">
+              <div class="form-row">
+                <label>Display name</label>
+                <input type="text" id="hubName" maxlength="32" placeholder="Your name" required />
+              </div>
+              <div class="form-row">
+                <label for="hubTopic">Post to topic</label>
+                <select id="hubTopic"></select>
+              </div>
+              <div class="form-row">
+                <label>Message</label>
+                <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter…" required></textarea>
+              </div>
+              <button type="submit" class="btn primary">Post</button>
+            </form>
+          </details>
         </div>
         <div class="card hub-feed-card">
           <div class="hub-feed-header">
-            <h3>Feed</h3>
-            <button type="button" class="btn small ghost" id="refreshHub">Refresh</button>
+            <div class="hub-read-picker">
+              <label for="hubReadTopic">Read topic</label>
+              <select id="hubReadTopic"></select>
+            </div>
+            <div class="hub-feed-actions">
+              <span id="hubUnreadStatus" class="hub-unread-status" role="status" aria-live="polite" hidden></span>
+              <button type="button" class="btn small ghost" id="refreshHub">Refresh</button>
+            </div>
           </div>
+          <h3 id="hubFeedHeading" class="hub-feed-heading"></h3>
           <div id="hubFeed" class="hub-feed"></div>
         </div>
       </div>
@@ -320,6 +329,14 @@
           <button type="button" class="btn small ghost" id="changePwBtn">Change password</button>
           <button type="button" class="btn small danger" id="resetDataBtn">Reset demo data</button>
         </div>
+        <div class="admin-season-manager">
+          <div class="form-row">
+            <label for="adminSeasonSelect">Manage season</label>
+            <select id="adminSeasonSelect"></select>
+          </div>
+          <button type="button" class="btn small ghost" id="makeCurrentSeasonBtn">Make current</button>
+          <p class="muted small" id="adminSeasonContext"></p>
+        </div>
 
         <nav class="admin-tabs" aria-label="Admin sections">
           <button type="button" class="admin-tab active" data-admin-tab="results">Results &amp; scoring</button>
@@ -332,7 +349,7 @@
           <div class="admin-grid">
             <div class="card">
               <h3>Upload race results</h3>
-              <p class="muted small">Choose the round, then paste or upload JSON. Uploading replaces that round’s results; standings and drivers update automatically by name.</p>
+              <p class="muted small">The season selected above applies here. Choose its round, then paste or upload JSON. Uploading replaces that round’s results; standings and drivers update automatically by name.</p>
               <details class="help-details">
                 <summary>Supported JSON formats</summary>
                 <ul class="muted small">
@@ -373,7 +390,7 @@
         </div>
 
         <div class="admin-tab-panel" data-admin-panel="events">
-          <p class="active-season-context">Managing active season: <strong id="eventActiveSeasonLabel"></strong></p>
+          <p class="active-season-context">Editing selected season: <strong id="eventActiveSeasonLabel"></strong></p>
           <div class="admin-grid">
             <div class="card">
               <div class="season-card-heading">
@@ -382,7 +399,7 @@
               </div>
               <details id="seasonSetupDetails">
                 <summary id="seasonSetupSummary">Create a season and set weekly timing</summary>
-                <p class="muted small">Enter a season label to create a season with this timing, or leave it blank to update timing for the active season. Rounds repeat every 7 days.</p>
+                <p class="muted small">Enter a season label to add a new season, or leave it blank to update timing for the selected season. Rounds repeat every 7 days.</p>
                 <div class="form-row">
                   <label for="newSeasonLabel">Season label</label>
                   <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" />
@@ -396,7 +413,7 @@
                   <input type="time" id="seasonRaceTime" />
                 </div>
                 <p class="muted small" id="seasonTimezoneHint"></p>
-                <button type="button" class="btn primary" id="createSeasonBtn">Save active season timing</button>
+                <button type="button" class="btn primary" id="createSeasonBtn">Save selected season timing</button>
               </details>
             </div>
             <div class="card">
@@ -443,8 +460,8 @@
         <div class="admin-tab-panel" data-admin-panel="community">
           <div class="admin-grid">
             <div class="card">
-              <h3>Communication topics</h3>
-              <p class="muted small">Add topics that people can choose when posting in the Comm Hub.</p>
+              <h3>Group Chat topics</h3>
+              <p class="muted small">Add topics for separate Group Chat boards. People choose a topic when posting and can filter the chat by topic.</p>
               <div class="form-row">
                 <label for="newHubTopic">New topic</label>
                 <div class="inline-input">
@@ -470,6 +487,27 @@
               <div class="btn-row">
                 <button type="button" class="btn primary" id="saveDailyMessageBtn">Publish daily message</button>
                 <button type="button" class="btn ghost" id="clearDailyMessageBtn">Clear daily message</button>
+              </div>
+            </div>
+            <div class="card full-width">
+              <div class="admin-chat-toolbar">
+                <div>
+                  <h3>Group Chat messages</h3>
+                  <p class="muted small">Delete selected messages or permanently clear the full chat history.</p>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn small ghost" id="refreshAdminChatMessages">Refresh list</button>
+                  <button type="button" class="btn small danger" id="deleteSelectedChatMessages" disabled>Delete selected</button>
+                  <button type="button" class="btn small danger" id="clearAllChatMessages" disabled>Clear all messages</button>
+                </div>
+              </div>
+              <div class="admin-chat-list-controls">
+                <label class="checkbox-label"><input type="checkbox" id="selectAllChatMessages" disabled /> Select all listed</label>
+                <span id="adminChatMessageCount" class="muted small"></span>
+              </div>
+              <p id="adminChatMessageStatus" class="muted small" role="status"></p>
+              <div id="adminChatMessageList" class="admin-chat-message-list">
+                <p class="muted small">Open this section to load messages.</p>
               </div>
             </div>
             <div class="card full-width">

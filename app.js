@@ -2,9 +2,10 @@ import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./fireba
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
-let query, orderBy, where, limit, deleteDoc, serverTimestamp;
+let query, orderBy, where, limit, deleteDoc, writeBatch, serverTimestamp;
 
 const LOCAL_KEY = "broski_league_data_v1";
+const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";
 
 const defaultData = {
   leagueName: "Broski Racing League",
@@ -78,8 +79,14 @@ let unsubMessages = null;
 let unsubDailyMessage = null;
 let unsubDailyVotes = null;
 let selectedSeasonId = null;
+let adminSeasonId = null;
+let hubReadTopic = "";
+let hubSeenMessageIds = new Set();
+let hubReadStateInitialized = false;
+let hubMessageSourceReady = false;
 let firebaseLoadComplete = false;
 let firebaseSeedPromise = null;
+let adminMessages = [];
 
 function seasonSnapshot(id, label) {
   const schedule = structuredClone(data.schedule || []);
@@ -111,7 +118,7 @@ function syncActiveSeason() {
   season.timeZone = data.timeZone || getLocalTimeZone();
 }
 
-function activateSeason(season) {
+function loadSeasonIntoActiveData(season) {
   data.activeSeasonId = season.id;
   data.seasonLabel = season.label;
   data.schedule = structuredClone(season.schedule || []);
@@ -121,6 +128,10 @@ function activateSeason(season) {
   data.firstRaceDate = season.firstRaceDate || season.schedule[0]?.date || "";
   data.raceTime = season.raceTime || "";
   data.timeZone = season.timeZone || getLocalTimeZone();
+}
+
+function activateSeason(season) {
+  loadSeasonIntoActiveData(season);
   selectedSeasonId = season.id;
 }
 
@@ -150,6 +161,7 @@ function ensureSeasonModel() {
   if (!activeSeason) activeSeason = data.seasons[0];
   activateSeason(activeSeason);
   if (!data.seasons.some((item) => item.id === selectedSeasonId)) selectedSeasonId = data.activeSeasonId;
+  if (!data.seasons.some((item) => item.id === adminSeasonId)) adminSeasonId = data.activeSeasonId;
 }
 
 function createSeasonId(label) {
@@ -162,6 +174,10 @@ function createSeasonId(label) {
 
 function getSeasonById(id) {
   return data.seasons.find((season) => season.id === id) || data.seasons.find((season) => season.id === data.activeSeasonId);
+}
+
+function getAdminSeason() {
+  return getSeasonById(adminSeasonId);
 }
 
 function isFirebaseAdmin(user = adminUser) {
@@ -197,6 +213,7 @@ async function initFirebase() {
       where,
       limit,
       deleteDoc,
+      writeBatch,
       serverTimestamp
     } = firestoreSdk);
     const app = initializeApp(firebaseConfig);
@@ -255,6 +272,7 @@ function loadLocal() {
     data = structuredClone(defaultData);
   }
   ensureSeasonModel();
+  hubMessageSourceReady = true;
 }
 
 function saveLocal() {
@@ -365,23 +383,47 @@ async function saveActiveSeason() {
   } else saveLocal();
 }
 
+async function saveAdminSeason(season) {
+  if (season.id === data.activeSeasonId) {
+    loadSeasonIntoActiveData(season);
+    await saveSettings();
+  } else if (useFirebase) {
+    const { id, ...seasonData } = season;
+    await setDoc(doc(db, "seasons", id), seasonData);
+  } else saveLocal();
+}
+
 function listenMessages() {
   if (unsubMessages) unsubMessages();
   const q = query(collection(db, "messages"), orderBy("ts", "desc"), limit(100));
   unsubMessages = onSnapshot(q, (snap) => {
-    data.messages = [];
-    snap.forEach((d) => {
-      const v = d.data();
-      data.messages.push({
-        id: d.id,
-        name: v.name,
-        text: v.text,
-        topic: v.topic || "General",
-        ts: v.ts?.toMillis?.() || v.ts || Date.now()
-      });
-    });
+    data.messages = snap.docs.map((messageDoc) => normalizeChatMessage(messageDoc.id, messageDoc.data()));
+    hubMessageSourceReady = true;
     renderHub();
+    const communityPanelOpen = document.querySelector('[data-admin-panel="community"]').classList.contains("active");
+    const hasAdminAccess = useFirebase
+      ? isFirebaseAdmin()
+      : sessionStorage.getItem("broski_admin") === "1";
+    if (communityPanelOpen && hasAdminAccess) {
+      const adminMessageMap = new Map(adminMessages.map((message) => [message.id, message]));
+      data.messages.forEach((message) => adminMessageMap.set(message.id, message));
+      adminMessages = [...adminMessageMap.values()];
+      renderAdminMessages();
+    }
+    if (document.getElementById("hub").classList.contains("active")) {
+      markHubTopicRead(hubReadTopic);
+    }
   });
+}
+
+function normalizeChatMessage(id, message) {
+  return {
+    id,
+    name: message.name || "Unknown",
+    text: message.text || "",
+    topic: message.topic || "General",
+    ts: message.ts?.toMillis?.() || message.ts || Date.now()
+  };
 }
 
 async function saveSettings() {
@@ -403,22 +445,19 @@ async function saveSettings() {
   } else saveLocal();
 }
 
-async function saveScheduleItem(item) {
-  syncActiveSeason();
+async function saveScheduleItem(item, season) {
   if (useFirebase) {
     const { id, ...rest } = item;
     await setDoc(doc(db, "schedule", id), rest, { merge: true });
-    await saveActiveSeason();
-  } else saveLocal();
+  }
+  await saveAdminSeason(season);
 }
 
-async function saveResults(roundId, entries) {
-  data.results = data.results || {};
-  data.results[roundId] = entries;
-  syncActiveSeason();
+async function saveResults(roundId, entries, season) {
+  season.results = season.results || {};
+  season.results[roundId] = entries;
   if (useFirebase) await setDoc(doc(db, "results", roundId), { entries });
-  if (useFirebase) await saveActiveSeason();
-  else saveLocal();
+  await saveAdminSeason(season);
 }
 
 function getVoterId() {
@@ -518,7 +557,6 @@ async function postMessage(name, text, topic) {
     data.messages = data.messages || [];
     data.messages.push({ id: "m" + Date.now(), name, text, topic, ts: Date.now() });
     saveLocal();
-    renderHub();
   }
 }
 
@@ -664,6 +702,10 @@ function showSection(id) {
   document.querySelectorAll(".nav-link").forEach((a) => a.classList.toggle("active", a.dataset.section === id));
   document.getElementById("mainNav").classList.remove("open");
   if (id === "admin") renderAdmin();
+  if (id === "hub") {
+    renderHub();
+    markHubTopicRead(hubReadTopic);
+  }
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -691,7 +733,7 @@ function renderHome() {
     .split(" ")
     .slice(0, 2)
     .join(" ");
-  document.getElementById("seasonEyebrow").textContent = `${data.seasonLabel || defaultData.seasonLabel} · Road`;
+  document.getElementById("seasonEyebrow").textContent = data.seasonLabel || defaultData.seasonLabel;
   renderDailyMessage();
 }
 
@@ -853,26 +895,105 @@ function renderDrivers() {
 function renderHub() {
   const feed = document.getElementById("hubFeed");
   const topicSelect = document.getElementById("hubTopic");
+  const readTopicSelect = document.getElementById("hubReadTopic");
+  const topics = data.hubTopics || defaultData.hubTopics;
+  const readTopics = [...new Set([
+    ...topics,
+    ...(data.messages || []).map((message) => message.topic || "General")
+  ])];
+  const topicOptions = topics
+    .map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`)
+    .join("");
   if (topicSelect) {
     const currentTopic = topicSelect.value;
-    topicSelect.innerHTML = (data.hubTopics || defaultData.hubTopics)
+    topicSelect.innerHTML = topicOptions;
+    topicSelect.value = topics.includes(currentTopic) ? currentTopic : topics[0];
+  }
+  if (readTopicSelect) {
+    const currentReadTopic = hubReadTopic || readTopicSelect.value;
+    readTopicSelect.innerHTML = readTopics
       .map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`)
       .join("");
-    if ([...topicSelect.options].some((option) => option.value === currentTopic)) topicSelect.value = currentTopic;
+    hubReadTopic = readTopics.includes(currentReadTopic) ? currentReadTopic : readTopics[0];
+    readTopicSelect.value = hubReadTopic;
   }
-  const msgs = (data.messages || []).slice().sort((a, b) => b.ts - a.ts);
-  if (!msgs.length) {
-    feed.innerHTML = `<p class="muted">No messages yet.</p>`;
-    return;
-  }
-  feed.innerHTML = msgs
+  document.getElementById("hubFeedHeading").textContent = `${hubReadTopic} chat`;
+  const msgs = (data.messages || [])
+    .filter((message) => (message.topic || "General") === hubReadTopic)
+    .slice()
+    .sort((a, b) => b.ts - a.ts);
+  feed.innerHTML = msgs.length
+    ? msgs
     .map(
       (m) => `<div class="hub-message">
-      <div class="meta"><strong>${escapeHtml(m.name)} <span class="hub-topic">${escapeHtml(m.topic || "General")}</span></strong><span>${new Date(m.ts).toLocaleString()}</span></div>
+      <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
       <div class="body">${escapeHtml(m.text)}</div>
     </div>`
     )
-    .join("");
+    .join("")
+    : `<p class="muted">No messages in ${escapeHtml(hubReadTopic)} yet. Start the conversation by posting a message.</p>`;
+  updateHubUnreadIndicators();
+}
+
+function persistHubReadState() {
+  try {
+    localStorage.setItem(HUB_READ_STATE_KEY, JSON.stringify([...hubSeenMessageIds]));
+  } catch (error) {
+    console.error("Could not save Group Chat read state", error);
+  }
+}
+
+function initializeHubReadState() {
+  if (!hubMessageSourceReady || hubReadStateInitialized) return;
+  hubReadStateInitialized = true;
+  try {
+    const stored = localStorage.getItem(HUB_READ_STATE_KEY);
+    if (stored === null) {
+      hubSeenMessageIds = new Set((data.messages || []).map((message) => message.id));
+      persistHubReadState();
+      return;
+    }
+    const ids = JSON.parse(stored);
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
+      throw new Error("Saved Group Chat read state is invalid.");
+    }
+    hubSeenMessageIds = new Set(ids);
+  } catch (error) {
+    console.error("Could not load Group Chat read state", error);
+    hubSeenMessageIds = new Set((data.messages || []).map((message) => message.id));
+    persistHubReadState();
+  }
+}
+
+function updateHubUnreadIndicators() {
+  const badge = document.getElementById("hubUnreadBadge");
+  const status = document.getElementById("hubUnreadStatus");
+  if (!hubMessageSourceReady) {
+    badge.hidden = true;
+    status.hidden = true;
+    return;
+  }
+  initializeHubReadState();
+  const unreadCount = (data.messages || []).filter((message) => !hubSeenMessageIds.has(message.id)).length;
+  badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+  badge.hidden = unreadCount === 0;
+  badge.setAttribute("aria-label", `${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}`);
+  status.textContent = unreadCount ? `${unreadCount} new message${unreadCount === 1 ? "" : "s"}` : "";
+  status.hidden = unreadCount === 0;
+}
+
+function markHubTopicRead(topic) {
+  if (!topic || !hubMessageSourceReady) return;
+  initializeHubReadState();
+  let changed = false;
+  (data.messages || []).forEach((message) => {
+    if ((message.topic || "General") === topic && !hubSeenMessageIds.has(message.id)) {
+      hubSeenMessageIds.add(message.id);
+      changed = true;
+    }
+  });
+  if (changed) persistHubReadState();
+  updateHubUnreadIndicators();
 }
 
 function renderDailyMessage() {
@@ -955,12 +1076,22 @@ function renderAdmin() {
 function updateSeasonSetupButton() {
   const label = document.getElementById("newSeasonLabel").value.trim();
   document.getElementById("createSeasonBtn").textContent = label
-    ? "Create and activate season"
-    : "Save active season timing";
+    ? "Add season"
+    : "Save selected season timing";
 }
 
 function fillAdminForms() {
-  const opts = data.schedule
+  const season = getAdminSeason();
+  const seasonOptions = data.seasons
+    .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}${item.id === data.activeSeasonId ? " (Current)" : ""}</option>`)
+    .join("");
+  const adminSeasonSelect = document.getElementById("adminSeasonSelect");
+  adminSeasonSelect.innerHTML = seasonOptions;
+  adminSeasonSelect.value = season?.id || "";
+  document.getElementById("makeCurrentSeasonBtn").disabled = !season || season.id === data.activeSeasonId;
+  document.getElementById("adminSeasonContext").textContent =
+    `Editing ${season?.label || "season"} · Public current season: ${data.seasonLabel || defaultData.seasonLabel}`;
+  const opts = (season?.schedule || [])
     .slice()
     .sort((a, b) => a.round - b.round)
     .map((s) => `<option value="${s.id}">R${s.round} · ${escapeHtml(s.track)} (${s.status})</option>`)
@@ -968,8 +1099,8 @@ function fillAdminForms() {
   const emptyOption = `<option value="">No rounds in this season</option>`;
   document.getElementById("uploadRound").innerHTML = opts || emptyOption;
   document.getElementById("editRoundSelect").innerHTML = opts || emptyOption;
-  document.getElementById("pointsScale").value = (data.pointsScale || []).join(",");
-  document.getElementById("drops").value = data.drops ?? 1;
+  document.getElementById("pointsScale").value = (season?.pointsScale || []).join(",");
+  document.getElementById("drops").value = season?.drops ?? 1;
   document.getElementById("leagueName").value = data.leagueName || "";
   document.getElementById("seasonLabel").value = data.seasonLabel || "";
   document.getElementById("dailyMessageText").value = data.dailyMessage?.text || "";
@@ -977,25 +1108,26 @@ function fillAdminForms() {
   document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !data.dailyMessage?.isPoll);
   renderAdminTopics();
-  document.getElementById("seasonFirstRaceDate").value = data.firstRaceDate || "";
-  document.getElementById("seasonRaceTime").value = data.raceTime || "";
+  document.getElementById("seasonFirstRaceDate").value = season?.firstRaceDate || "";
+  document.getElementById("seasonRaceTime").value = season?.raceTime || "";
   document.getElementById("seasonTimezoneHint").textContent =
-    `Race time zone: ${data.timeZone || getLocalTimeZone()}. Visitors see this time in their own zone.`;
-  const hasSeasonTiming = Boolean(data.firstRaceDate && data.raceTime);
+    `Race time zone: ${season?.timeZone || getLocalTimeZone()}. Visitors see this time in their own zone.`;
+  const hasSeasonTiming = Boolean(season?.firstRaceDate && season?.raceTime);
   document.getElementById("seasonSetupSummary").textContent = hasSeasonTiming
-    ? `${data.seasonLabel || "Active season"} · weekly timing set`
-    : "Create a season and set weekly timing";
+    ? `${season?.label || "Selected season"} · weekly timing set`
+    : "Add a season and set weekly timing";
   document.getElementById("seasonSetupDetails").open = !hasSeasonTiming;
-  document.getElementById("eventActiveSeasonLabel").textContent = data.seasonLabel || defaultData.seasonLabel;
-  const nextRound = Math.max(0, ...data.schedule.map((item) => Number(item.round) || 0)) + 1;
+  document.getElementById("eventActiveSeasonLabel").textContent = season?.label || defaultData.seasonLabel;
+  const schedule = season?.schedule || [];
+  const nextRound = Math.max(0, ...schedule.map((item) => Number(item.round) || 0)) + 1;
   document.getElementById("addRoundSeasonContext").textContent =
-    `Adds round ${nextRound} to ${data.seasonLabel || defaultData.seasonLabel}, using its saved weekly timing.`;
+    `Adds round ${nextRound} to ${season?.label || "the selected season"}, using its saved weekly timing.`;
   document.getElementById("editRoundSeasonContext").textContent =
-    `Edits rounds in ${data.seasonLabel || defaultData.seasonLabel}.`;
+    `Edits rounds in ${season?.label || "the selected season"}.`;
   updateSeasonSetupButton();
   const editSel = document.getElementById("editRoundSelect");
   const loadEdit = () => {
-    const s = data.schedule.find((x) => x.id === editSel.value);
+    const s = schedule.find((x) => x.id === editSel.value);
     if (!s) {
       document.getElementById("editTrack").value = "";
       document.getElementById("editConfig").value = "";
@@ -1009,7 +1141,7 @@ function fillAdminForms() {
   loadEdit();
 }
 
-function normalizeResults(raw) {
+function normalizeResults(raw, season = getAdminSeason()) {
   let rows = [];
   if (Array.isArray(raw)) rows = raw;
   else if (raw?.results && Array.isArray(raw.results)) rows = raw.results;
@@ -1020,7 +1152,7 @@ function normalizeResults(raw) {
     if (race?.results) rows = race.results;
   } else if (raw?.sessionResults) rows = raw.sessionResults;
 
-  const scale = data.pointsScale || defaultData.pointsScale;
+  const scale = season?.pointsScale || defaultData.pointsScale;
   const positions = rows.map((x) => x.finish_position ?? x.finishPosition ?? x.position).filter((v) => v != null);
   const hasZero = positions.some((p) => p === 0);
 
@@ -1084,13 +1216,103 @@ function showAdminTab(name) {
   document.querySelectorAll(".admin-tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.dataset.adminPanel === name);
   });
-  if (name === "community" && adminUser) {
-    refreshProtests().catch((error) => {
-      console.error("Could not load protests", error);
-      document.getElementById("adminProtestList").innerHTML =
-        `<p class="error small">Could not load protests: ${escapeHtml(error.message || String(error))}</p>`;
+  if (name === "community") {
+    refreshAdminMessages().catch((error) => {
+      console.error("Could not load Group Chat messages for Admin", error);
+      const status = document.getElementById("adminChatMessageStatus");
+      status.classList.add("error");
+      status.textContent = `Could not load messages: ${error.message || String(error)}`;
+      document.getElementById("adminChatMessageList").innerHTML = "";
     });
+    if (adminUser) {
+      refreshProtests().catch((error) => {
+        console.error("Could not load protests", error);
+        document.getElementById("adminProtestList").innerHTML =
+          `<p class="error small">Could not load protests: ${escapeHtml(error.message || String(error))}</p>`;
+      });
+    }
   }
+}
+
+async function refreshAdminMessages() {
+  const status = document.getElementById("adminChatMessageStatus");
+  status.classList.remove("error");
+  status.textContent = "Loading messages…";
+  if (useFirebase) {
+    const snapshot = await getDocs(collection(db, "messages"));
+    adminMessages = snapshot.docs.map((messageDoc) => normalizeChatMessage(messageDoc.id, messageDoc.data()));
+  } else {
+    adminMessages = (data.messages || []).map((message) => normalizeChatMessage(message.id, message));
+  }
+  adminMessages.sort((a, b) => b.ts - a.ts);
+  renderAdminMessages();
+  status.textContent = "";
+}
+
+function renderAdminMessages() {
+  const list = document.getElementById("adminChatMessageList");
+  const selectAll = document.getElementById("selectAllChatMessages");
+  const messages = adminMessages.slice().sort((a, b) => b.ts - a.ts);
+  document.getElementById("adminChatMessageCount").textContent =
+    `${messages.length} ${messages.length === 1 ? "message" : "messages"}`;
+  selectAll.checked = false;
+  selectAll.indeterminate = false;
+  list.innerHTML = messages.length
+    ? messages.map((message) => `<label class="admin-chat-message">
+        <input type="checkbox" data-chat-message-id="${escapeHtml(message.id)}" />
+        <span class="admin-chat-message-content">
+          <span class="admin-chat-message-meta"><strong>${escapeHtml(message.name)}</strong><span>${escapeHtml(message.topic)} · ${new Date(message.ts).toLocaleString()}</span></span>
+          <span class="admin-chat-message-text">${escapeHtml(message.text)}</span>
+        </span>
+      </label>`).join("")
+    : `<p class="muted small">There are no Group Chat messages.</p>`;
+  list.querySelectorAll("[data-chat-message-id]").forEach((checkbox) => {
+    checkbox.addEventListener("change", updateChatMessageControls);
+  });
+  updateChatMessageControls();
+}
+
+function updateChatMessageControls() {
+  const list = document.getElementById("adminChatMessageList");
+  const checkboxes = [...list.querySelectorAll("[data-chat-message-id]")];
+  const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+  const selectAll = document.getElementById("selectAllChatMessages");
+  selectAll.disabled = checkboxes.length === 0;
+  selectAll.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+  selectAll.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
+  document.getElementById("deleteSelectedChatMessages").disabled = selectedCount === 0;
+  document.getElementById("clearAllChatMessages").disabled = checkboxes.length === 0;
+}
+
+async function deleteChatMessages(ids) {
+  const uniqueIds = [...new Set(ids)];
+  if (useFirebase) {
+    for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+      const batch = writeBatch(db);
+      uniqueIds.slice(offset, offset + 500).forEach((id) => {
+        batch.delete(doc(db, "messages", id));
+      });
+      await batch.commit();
+    }
+  } else {
+    const idsToDelete = new Set(uniqueIds);
+    const previousMessages = data.messages || [];
+    data.messages = (data.messages || []).filter((message) => !idsToDelete.has(message.id));
+    try {
+      saveLocal();
+    } catch (error) {
+      data.messages = previousMessages;
+      throw error;
+    }
+  }
+
+  const idsToDelete = new Set(uniqueIds);
+  data.messages = (data.messages || []).filter((message) => !idsToDelete.has(message.id));
+  adminMessages = adminMessages.filter((message) => !idsToDelete.has(message.id));
+  hubSeenMessageIds = new Set([...hubSeenMessageIds].filter((id) => !idsToDelete.has(id)));
+  persistHubReadState();
+  renderHub();
+  renderAdminMessages();
 }
 
 function renderAdminTopics() {
@@ -1104,14 +1326,14 @@ function renderAdminTopics() {
   list.querySelectorAll("[data-remove-topic]").forEach((button) => {
     button.addEventListener("click", async () => {
       const topic = button.dataset.removeTopic;
-      if (data.hubTopics.length <= 1) return alert("Keep at least one Comm Hub topic.");
+      if (data.hubTopics.length <= 1) return alert("Keep at least one Group Chat topic.");
       const previousTopics = data.hubTopics;
       data.hubTopics = data.hubTopics.filter((item) => item !== topic);
       try {
         await saveSettings();
       } catch (error) {
         data.hubTopics = previousTopics;
-        console.error("Could not remove Comm Hub topic", error);
+        console.error("Could not remove Group Chat topic", error);
         alert(`Could not remove topic: ${error.message || String(error)}`);
       }
       renderAdminTopics();
@@ -1183,6 +1405,43 @@ document.getElementById("addSeasonBtn").addEventListener("click", () => {
   document.getElementById("newSeasonLabel").focus();
 });
 document.getElementById("newSeasonLabel").addEventListener("input", updateSeasonSetupButton);
+document.getElementById("adminSeasonSelect").addEventListener("change", (event) => {
+  adminSeasonId = event.target.value;
+  selectedRoundId = null;
+  fillAdminForms();
+});
+document.getElementById("makeCurrentSeasonBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season || season.id === data.activeSeasonId) return;
+  const previousActiveSeasonId = data.activeSeasonId;
+  syncActiveSeason();
+  activateSeason(season);
+  adminSeasonId = season.id;
+  try {
+    await saveSettings();
+  } catch (error) {
+    console.error("Could not make season current", error);
+    const previousSeason = getSeasonById(previousActiveSeasonId);
+    if (previousSeason) activateSeason(previousSeason);
+    adminSeasonId = season.id;
+    let rollbackFailed = false;
+    try {
+      await saveSettings();
+    } catch (rollbackError) {
+      rollbackFailed = true;
+      console.error("Could not restore the previous current season", rollbackError);
+    }
+    refreshAll();
+    fillAdminForms();
+    const message = error instanceof Error ? error.message : String(error);
+    alert(`Could not make season current${rollbackFailed ? " or confirm the previous setting was restored" : ""}: ${message}`);
+    return;
+  }
+  refreshAll();
+  fillAdminForms();
+  alert(`${season.label} is now the public current season.`);
+});
 
 document.getElementById("addHubTopicBtn").addEventListener("click", async () => {
   if (useFirebase && !isFirebaseAdmin()) return alert("Admin login required.");
@@ -1198,13 +1457,96 @@ document.getElementById("addHubTopicBtn").addEventListener("click", async () => 
     await saveSettings();
   } catch (error) {
     data.hubTopics = previousTopics;
-    console.error("Could not add Comm Hub topic", error);
+    console.error("Could not add Group Chat topic", error);
     alert(`Could not add topic: ${error.message || String(error)}`);
     return;
   }
   input.value = "";
   renderAdminTopics();
   renderHub();
+});
+
+document.getElementById("selectAllChatMessages").addEventListener("change", (event) => {
+  document.querySelectorAll("#adminChatMessageList [data-chat-message-id]").forEach((checkbox) => {
+    checkbox.checked = event.target.checked;
+  });
+  updateChatMessageControls();
+});
+
+document.getElementById("refreshAdminChatMessages").addEventListener("click", async () => {
+  try {
+    await refreshAdminMessages();
+  } catch (error) {
+    console.error("Could not refresh Group Chat messages", error);
+    const status = document.getElementById("adminChatMessageStatus");
+    status.classList.add("error");
+    status.textContent = `Could not refresh messages: ${error.message || String(error)}`;
+  }
+});
+
+document.getElementById("deleteSelectedChatMessages").addEventListener("click", async () => {
+  if (useFirebase ? !isFirebaseAdmin() : sessionStorage.getItem("broski_admin") !== "1") {
+    return alert("Admin login required.");
+  }
+  const ids = [...document.querySelectorAll("#adminChatMessageList [data-chat-message-id]:checked")]
+    .map((checkbox) => checkbox.dataset.chatMessageId);
+  if (!ids.length) return;
+  if (!confirm(`Permanently delete ${ids.length} selected ${ids.length === 1 ? "message" : "messages"}?`)) return;
+  const status = document.getElementById("adminChatMessageStatus");
+  status.classList.remove("error");
+  status.textContent = "Deleting selected messages…";
+  try {
+    await deleteChatMessages(ids);
+    status.classList.remove("error");
+    status.textContent = `Deleted ${ids.length} ${ids.length === 1 ? "message" : "messages"}.`;
+  } catch (error) {
+    console.error("Could not delete selected Group Chat messages", error);
+    const message = error.message || String(error);
+    let refreshError = "";
+    try {
+      await refreshAdminMessages();
+    } catch (loadError) {
+      console.error("Could not refresh Group Chat messages after delete failure", loadError);
+      refreshError = ` The list could not be refreshed: ${loadError.message || String(loadError)}`;
+    }
+    status.classList.add("error");
+    status.textContent = `Delete failed; some batches may already be deleted: ${message}.${refreshError}`;
+  }
+});
+
+document.getElementById("clearAllChatMessages").addEventListener("click", async () => {
+  if (useFirebase ? !isFirebaseAdmin() : sessionStorage.getItem("broski_admin") !== "1") {
+    return alert("Admin login required.");
+  }
+  if (!confirm("Permanently delete every Group Chat message? This cannot be undone.")) return;
+  const status = document.getElementById("adminChatMessageStatus");
+  status.classList.remove("error");
+  status.textContent = "Finding all messages…";
+  try {
+    const ids = useFirebase
+      ? (await getDocs(collection(db, "messages"))).docs.map((messageDoc) => messageDoc.id)
+      : (data.messages || []).map((message) => message.id);
+    if (!ids.length) {
+      status.textContent = "There are no messages to delete.";
+      return;
+    }
+    status.textContent = "Deleting all messages…";
+    await deleteChatMessages(ids);
+    status.classList.remove("error");
+    status.textContent = `Deleted all ${ids.length} Group Chat messages.`;
+  } catch (error) {
+    console.error("Could not clear Group Chat messages", error);
+    const message = error.message || String(error);
+    let refreshError = "";
+    try {
+      await refreshAdminMessages();
+    } catch (loadError) {
+      console.error("Could not refresh Group Chat messages after clear failure", loadError);
+      refreshError = ` The list could not be refreshed: ${loadError.message || String(loadError)}`;
+    }
+    status.classList.add("error");
+    status.textContent = `Clear failed; some batches may already be deleted: ${message}.${refreshError}`;
+  }
 });
 
 document.getElementById("openProtestBtn").addEventListener("click", openProtestDialog);
@@ -1391,19 +1733,26 @@ document.getElementById("processUpload").addEventListener("click", async () => {
     status.textContent = "Invalid JSON: " + ex.message;
     return;
   }
-  const normalized = normalizeResults(parsed);
+  const season = getAdminSeason();
+  if (!season) {
+    status.textContent = "Choose a season in Admin first.";
+    return;
+  }
+  const normalized = normalizeResults(parsed, season);
   if (!normalized.length) {
     status.textContent = "No driver results found in that JSON.";
     return;
   }
   const roundId = document.getElementById("uploadRound").value;
-  await saveResults(roundId, normalized);
-  data.results = data.results || {};
-  data.results[roundId] = normalized;
-  const sched = data.schedule.find((s) => s.id === roundId);
+  if (!roundId) {
+    status.textContent = "Choose a round in the selected season.";
+    return;
+  }
+  await saveResults(roundId, normalized, season);
+  const sched = season.schedule.find((s) => s.id === roundId);
   if (sched) {
     sched.status = "completed";
-    await saveScheduleItem(sched);
+    await saveScheduleItem(sched, season);
   }
   status.textContent = `Saved ${normalized.length} drivers.`;
   document.getElementById("jsonPaste").value = "";
@@ -1418,14 +1767,15 @@ document.getElementById("processUpload").addEventListener("click", async () => {
 
 document.getElementById("saveScheduleBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
   const id = document.getElementById("editRoundSelect").value;
-  const s = data.schedule.find((x) => x.id === id);
+  const s = season.schedule.find((x) => x.id === id);
   if (!s) return;
   s.track = document.getElementById("editTrack").value.trim();
   s.config = document.getElementById("editConfig").value.trim();
   s.status = document.getElementById("editStatus").value;
-  await saveScheduleItem(s);
-  if (!useFirebase) saveLocal();
+  await saveScheduleItem(s, season);
   refreshAll();
   fillAdminForms();
   alert("Schedule updated.");
@@ -1433,29 +1783,31 @@ document.getElementById("saveScheduleBtn").addEventListener("click", async () =>
 
 document.getElementById("addRoundBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
   const track = document.getElementById("newRoundTrack").value.trim();
   if (!track) return alert("Enter a track name.");
-  if (!data.firstRaceDate || !data.raceTime || !data.timeZone) {
+  if (!season.firstRaceDate || !season.raceTime || !season.timeZone) {
     return alert("Create the season with its weekly timing before adding rounds.");
   }
-  const round = Math.max(0, ...data.schedule.map((item) => Number(item.round) || 0)) + 1;
-  const date = getWeeklyRaceDate(data.firstRaceDate, round);
-  const startAt = date && getRaceStartAt(date, data.raceTime, data.timeZone);
+  const round = Math.max(0, ...season.schedule.map((item) => Number(item.round) || 0)) + 1;
+  const date = getWeeklyRaceDate(season.firstRaceDate, round);
+  const startAt = date && getRaceStartAt(date, season.raceTime, season.timeZone);
   if (!startAt) return alert("Could not calculate the next race time. Check the season timing.");
   const item = {
-    id: `${data.activeSeasonId}-r${round}`,
+    id: `${season.id}-r${round}`,
     round,
     date,
-    time: data.raceTime,
-    timeZone: data.timeZone,
+    time: season.raceTime,
+    timeZone: season.timeZone,
     startAt,
     track,
     config: document.getElementById("newRoundConfig").value.trim(),
     status: "upcoming"
   };
-  if (data.schedule.some((existing) => existing.id === item.id)) item.id += `-${Date.now()}`;
-  data.schedule.push(item);
-  await saveScheduleItem(item);
+  if (season.schedule.some((existing) => existing.id === item.id)) item.id += `-${Date.now()}`;
+  season.schedule.push(item);
+  await saveScheduleItem(item, season);
   document.getElementById("newRoundTrack").value = "";
   document.getElementById("newRoundConfig").value = "";
   refreshAll();
@@ -1475,7 +1827,9 @@ document.getElementById("createSeasonBtn").addEventListener("click", async () =>
   }
 
   if (!label) {
-    const updatedSchedule = data.schedule.map((race) => {
+    const season = getAdminSeason();
+    if (!season) return alert("Choose a season in Admin first.");
+    const updatedSchedule = season.schedule.map((race) => {
       const date = getWeeklyRaceDate(firstRaceDate, Number(race.round));
       const startAt = date && getRaceStartAt(date, raceTime, timeZone);
       return date && startAt ? { ...race, date, time: raceTime, timeZone, startAt } : null;
@@ -1484,67 +1838,86 @@ document.getElementById("createSeasonBtn").addEventListener("click", async () =>
       return alert("Could not schedule every round. Check the date, time, and daylight-saving transition.");
     }
     const previousTiming = {
-      firstRaceDate: data.firstRaceDate,
-      raceTime: data.raceTime,
-      timeZone: data.timeZone,
-      schedule: data.schedule
+      firstRaceDate: season.firstRaceDate,
+      raceTime: season.raceTime,
+      timeZone: season.timeZone,
+      schedule: season.schedule
     };
-    data.firstRaceDate = firstRaceDate;
-    data.raceTime = raceTime;
-    data.timeZone = timeZone;
-    data.schedule = updatedSchedule;
+    season.firstRaceDate = firstRaceDate;
+    season.raceTime = raceTime;
+    season.timeZone = timeZone;
+    season.schedule = updatedSchedule;
     try {
-      await saveSettings();
+      await saveAdminSeason(season);
     } catch (error) {
-      Object.assign(data, previousTiming);
-      syncActiveSeason();
+      Object.assign(season, previousTiming);
+      if (season.id === data.activeSeasonId) loadSeasonIntoActiveData(season);
       fillAdminForms();
-      console.error("Could not save active season timing", error);
+      console.error("Could not save season timing", error);
       return alert(`Could not save season timing: ${error instanceof Error ? error.message : String(error)}`);
     }
     refreshAll();
     fillAdminForms();
-    alert("Active season timing saved.");
+    alert(`${season.label} timing saved.`);
     document.getElementById("newRoundTrack").focus();
     return;
   }
 
-  syncActiveSeason();
+  try {
+    syncActiveSeason();
+    await saveActiveSeason();
+  } catch (error) {
+    console.error("Could not preserve current season before adding another", error);
+    return alert(`Could not add season: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const templateSeason = getAdminSeason();
+  const previousAdminSeasonId = adminSeasonId;
   const season = {
     id: createSeasonId(label),
     label,
     schedule: [],
     results: {},
-    pointsScale: structuredClone(data.pointsScale || defaultData.pointsScale),
-    drops: Number(data.drops) || 0,
+    pointsScale: structuredClone(templateSeason?.pointsScale || data.pointsScale || defaultData.pointsScale),
+    drops: Number(templateSeason?.drops ?? data.drops) || 0,
     firstRaceDate,
     raceTime,
     timeZone,
     createdAt: Date.now()
   };
   data.seasons.push(season);
-  activateSeason(season);
+  adminSeasonId = season.id;
   selectedRoundId = null;
-  if (useFirebase) await setDoc(doc(db, "seasons", season.id), season);
-  await saveSettings();
+  try {
+    if (useFirebase) {
+      const { id, ...seasonData } = season;
+      await setDoc(doc(db, "seasons", id), seasonData);
+    } else saveLocal();
+  } catch (error) {
+    data.seasons = data.seasons.filter((item) => item.id !== season.id);
+    adminSeasonId = previousAdminSeasonId;
+    fillAdminForms();
+    console.error("Could not add season", error);
+    return alert(`Could not add season: ${error instanceof Error ? error.message : String(error)}`);
+  }
   document.getElementById("newSeasonLabel").value = "";
   refreshAll();
   fillAdminForms();
-  alert(`${label} created and activated.`);
+  alert(`${label} added. The public current season remains ${data.seasonLabel}.`);
   document.getElementById("newRoundTrack").focus();
 });
 
 document.getElementById("savePointsBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
   const scale = document
     .getElementById("pointsScale")
     .value.split(",")
     .map((x) => Number(x.trim()))
     .filter((n) => !Number.isNaN(n));
-  data.pointsScale = scale.length ? scale : defaultData.pointsScale;
-  data.drops = Math.max(0, Number(document.getElementById("drops").value) || 0);
-  await saveSettings();
-  if (!useFirebase) saveLocal();
+  season.pointsScale = scale.length ? scale : defaultData.pointsScale;
+  season.drops = Math.max(0, Number(document.getElementById("drops").value) || 0);
+  await saveAdminSeason(season);
   refreshAll();
   alert("Points rules saved.");
 });
@@ -1660,15 +2033,31 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
   e.target.value = "";
 });
 
+document.getElementById("hubTopic").addEventListener("change", (event) => {
+  hubReadTopic = event.target.value;
+  document.getElementById("hubReadTopic").value = hubReadTopic;
+  markHubTopicRead(hubReadTopic);
+  renderHub();
+});
+
 document.getElementById("hubForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = document.getElementById("hubName").value.trim();
   const text = document.getElementById("hubMessage").value.trim();
   const topic = document.getElementById("hubTopic").value;
   if (!name || !text) return;
+  hubReadTopic = topic;
+  document.getElementById("hubReadTopic").value = topic;
   await postMessage(name, text, topic);
   document.getElementById("hubMessage").value = "";
-  if (!useFirebase) renderHub();
+  markHubTopicRead(topic);
+  renderHub();
+});
+
+document.getElementById("hubReadTopic").addEventListener("change", (event) => {
+  hubReadTopic = event.target.value;
+  markHubTopicRead(hubReadTopic);
+  renderHub();
 });
 
 document.getElementById("refreshHub").addEventListener("click", async () => {
@@ -1683,6 +2072,9 @@ window.addEventListener("hashchange", () => {
   const id = location.hash.replace("#", "") || "home";
   if (document.getElementById(id)) showSection(id);
 });
+
+document.getElementById("hubComposeDetails").open =
+  !window.matchMedia("(max-width: 760px)").matches;
 
 initFirebase().then(() => {
   refreshAll();
