@@ -61,6 +61,8 @@ const defaultData = {
       ts: Date.now() - 1000 * 60 * 60 * 48
     }
   ],
+  hubTopics: ["General", "Race Weekend", "Technical Help", "League Updates"],
+  protests: [],
   dailyMessage: null,
   dailyVotes: [],
   seasons: [],
@@ -123,6 +125,10 @@ function activateSeason(season) {
 }
 
 function ensureSeasonModel() {
+  data.hubTopics = Array.isArray(data.hubTopics) && data.hubTopics.length
+    ? data.hubTopics.filter((topic) => typeof topic === "string" && topic.trim()).map((topic) => topic.trim())
+    : structuredClone(defaultData.hubTopics);
+  data.protests = Array.isArray(data.protests) ? data.protests : [];
   data.dailyMessage = data.dailyMessage || null;
   data.dailyVotes = Array.isArray(data.dailyVotes) ? data.dailyVotes : [];
   data.seasons = Array.isArray(data.seasons) ? data.seasons : [];
@@ -271,6 +277,9 @@ async function loadFromFirestore() {
   data.seasonLabel = settings.seasonLabel || defaultData.seasonLabel;
   data.pointsScale = settings.pointsScale || defaultData.pointsScale;
   data.drops = settings.drops ?? defaultData.drops;
+  data.hubTopics = Array.isArray(settings.hubTopics) && settings.hubTopics.length
+    ? settings.hubTopics
+    : structuredClone(defaultData.hubTopics);
 
   const schedSnap = await getDocs(collection(db, "schedule"));
   data.schedule = [];
@@ -367,6 +376,7 @@ function listenMessages() {
         id: d.id,
         name: v.name,
         text: v.text,
+        topic: v.topic || "General",
         ts: v.ts?.toMillis?.() || v.ts || Date.now()
       });
     });
@@ -384,6 +394,7 @@ async function saveSettings() {
         seasonLabel: data.seasonLabel,
         pointsScale: data.pointsScale,
         drops: data.drops,
+        hubTopics: data.hubTopics,
         activeSeasonId: data.activeSeasonId
       },
       { merge: true }
@@ -500,12 +511,12 @@ async function castDailyPollVote(optionIndex) {
   renderDailyMessage();
 }
 
-async function postMessage(name, text) {
+async function postMessage(name, text, topic) {
   if (useFirebase) {
-    await addDoc(collection(db, "messages"), { name, text, ts: Date.now() });
+    await addDoc(collection(db, "messages"), { name, text, topic, ts: Date.now() });
   } else {
     data.messages = data.messages || [];
-    data.messages.push({ id: "m" + Date.now(), name, text, ts: Date.now() });
+    data.messages.push({ id: "m" + Date.now(), name, text, topic, ts: Date.now() });
     saveLocal();
     renderHub();
   }
@@ -675,8 +686,7 @@ function renderHome() {
   document.getElementById("quickStats").innerHTML = `
     <div class="stat-card"><div class="label">Rounds done</div><div class="value">${completed}/${data.schedule.length}</div></div>
     <div class="stat-card"><div class="label">Drivers</div><div class="value">${standings.length}</div></div>
-    <div class="stat-card"><div class="label">Leader</div><div class="value" style="font-size:1.1rem">${leader ? escapeHtml(leader.name.split(" ")[0]) : "–"}</div></div>
-    <div class="stat-card"><div class="label">Data</div><div class="value" style="font-size:0.95rem">${useFirebase ? "Live" : "Local"}</div></div>`;
+    <div class="stat-card"><div class="label">Leader</div><div class="value" style="font-size:1.1rem">${leader ? escapeHtml(leader.name.split(" ")[0]) : "–"}</div></div>`;
   document.querySelector(".logo-title").textContent = (data.leagueName || "Broski Racing League")
     .split(" ")
     .slice(0, 2)
@@ -842,6 +852,14 @@ function renderDrivers() {
 
 function renderHub() {
   const feed = document.getElementById("hubFeed");
+  const topicSelect = document.getElementById("hubTopic");
+  if (topicSelect) {
+    const currentTopic = topicSelect.value;
+    topicSelect.innerHTML = (data.hubTopics || defaultData.hubTopics)
+      .map((topic) => `<option value="${escapeHtml(topic)}">${escapeHtml(topic)}</option>`)
+      .join("");
+    if ([...topicSelect.options].some((option) => option.value === currentTopic)) topicSelect.value = currentTopic;
+  }
   const msgs = (data.messages || []).slice().sort((a, b) => b.ts - a.ts);
   if (!msgs.length) {
     feed.innerHTML = `<p class="muted">No messages yet.</p>`;
@@ -850,7 +868,7 @@ function renderHub() {
   feed.innerHTML = msgs
     .map(
       (m) => `<div class="hub-message">
-      <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
+      <div class="meta"><strong>${escapeHtml(m.name)} <span class="hub-topic">${escapeHtml(m.topic || "General")}</span></strong><span>${new Date(m.ts).toLocaleString()}</span></div>
       <div class="body">${escapeHtml(m.text)}</div>
     </div>`
     )
@@ -909,6 +927,11 @@ function renderAdmin() {
       login.classList.add("hidden");
       panel.classList.remove("hidden");
       fillAdminForms();
+      refreshProtests().catch((error) => {
+        console.error("Could not load protests", error);
+        document.getElementById("adminProtestList").innerHTML =
+          `<p class="error small">Could not load protests: ${escapeHtml(error.message || String(error))}</p>`;
+      });
     } else {
       login.classList.remove("hidden");
       panel.classList.add("hidden");
@@ -921,6 +944,7 @@ function renderAdmin() {
       login.classList.add("hidden");
       panel.classList.remove("hidden");
       fillAdminForms();
+      renderAdminProtests();
     } else {
       login.classList.remove("hidden");
       panel.classList.add("hidden");
@@ -945,6 +969,7 @@ function fillAdminForms() {
   document.getElementById("dailyMessageIsPoll").checked = Boolean(data.dailyMessage?.isPoll);
   document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !data.dailyMessage?.isPoll);
+  renderAdminTopics();
   document.getElementById("seasonFirstRaceDate").value = data.firstRaceDate || "";
   document.getElementById("seasonRaceTime").value = data.raceTime || "";
   document.getElementById("seasonTimezoneHint").textContent =
@@ -1031,6 +1056,86 @@ function renderPodiumAndHomeStandings() {
   }
 }
 
+function showAdminTab(name) {
+  document.querySelectorAll(".admin-tab").forEach((tab) => {
+    const active = tab.dataset.adminTab === name;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".admin-tab-panel").forEach((panel) => {
+    panel.classList.toggle("active", panel.dataset.adminPanel === name);
+  });
+  if (name === "community" && adminUser) {
+    refreshProtests().catch((error) => {
+      console.error("Could not load protests", error);
+      document.getElementById("adminProtestList").innerHTML =
+        `<p class="error small">Could not load protests: ${escapeHtml(error.message || String(error))}</p>`;
+    });
+  }
+}
+
+function renderAdminTopics() {
+  const list = document.getElementById("adminTopicList");
+  if (!list) return;
+  list.innerHTML = (data.hubTopics || defaultData.hubTopics).map((topic) =>
+    `<div class="topic-chip"><span>${escapeHtml(topic)}</span>
+      <button type="button" class="topic-remove" data-remove-topic="${escapeHtml(topic)}" aria-label="Remove ${escapeHtml(topic)}">×</button>
+    </div>`
+  ).join("");
+  list.querySelectorAll("[data-remove-topic]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const topic = button.dataset.removeTopic;
+      if (data.hubTopics.length <= 1) return alert("Keep at least one Comm Hub topic.");
+      const previousTopics = data.hubTopics;
+      data.hubTopics = data.hubTopics.filter((item) => item !== topic);
+      try {
+        await saveSettings();
+      } catch (error) {
+        data.hubTopics = previousTopics;
+        console.error("Could not remove Comm Hub topic", error);
+        alert(`Could not remove topic: ${error.message || String(error)}`);
+      }
+      renderAdminTopics();
+      renderHub();
+    });
+  });
+}
+
+async function refreshProtests() {
+  if (useFirebase) {
+    const snapshot = await getDocs(collection(db, "protests"));
+    data.protests = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+      .sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+  }
+  renderAdminProtests();
+}
+
+function renderAdminProtests() {
+  const list = document.getElementById("adminProtestList");
+  if (!list) return;
+  const protests = data.protests || [];
+  list.innerHTML = protests.length ? protests.map((protest) =>
+    `<article class="protest-item">
+      <div class="protest-item-head"><strong>${escapeHtml(protest.name)}</strong><span>${new Date(protest.createdAt).toLocaleString()}</span></div>
+      <p class="muted small">${escapeHtml(protest.seasonLabel)} · R${escapeHtml(protest.round)} · ${escapeHtml(protest.track)} · Involved: ${escapeHtml(protest.driver)}</p>
+      <p>${escapeHtml(protest.details)}</p>
+      ${protest.evidence ? `<a href="${escapeHtml(protest.evidence)}" target="_blank" rel="noopener noreferrer">Open evidence</a>` : ""}
+    </article>`
+  ).join("") : `<p class="muted small">No protests submitted.</p>`;
+}
+
+function openProtestDialog() {
+  const season = getSeasonById(selectedSeasonId);
+  const roundSelect = document.getElementById("protestRound");
+  const rounds = (season?.schedule || []).slice().sort((a, b) => a.round - b.round);
+  roundSelect.innerHTML = rounds.map((round) =>
+    `<option value="${escapeHtml(round.id)}">R${round.round} · ${escapeHtml(round.track)}</option>`
+  ).join("");
+  roundSelect.disabled = rounds.length === 0;
+  document.getElementById("protestStatus").textContent = rounds.length ? "" : "There are no rounds available for this season.";
+  document.getElementById("protestDialog").showModal();
+}
+
 function refreshAll() {
   renderHome();
   renderPodiumAndHomeStandings();
@@ -1047,6 +1152,81 @@ document.getElementById("standingsSeasonSelect").addEventListener("change", (eve
   selectedRoundId = null;
   renderStandings();
   renderResults();
+});
+
+document.querySelectorAll(".admin-tab").forEach((tab) => {
+  tab.addEventListener("click", () => showAdminTab(tab.dataset.adminTab));
+});
+
+document.getElementById("addHubTopicBtn").addEventListener("click", async () => {
+  if (useFirebase && !isFirebaseAdmin()) return alert("Admin login required.");
+  const input = document.getElementById("newHubTopic");
+  const topic = input.value.trim();
+  if (!topic) return;
+  if ((data.hubTopics || []).some((item) => item.toLowerCase() === topic.toLowerCase())) {
+    return alert("That topic already exists.");
+  }
+  const previousTopics = data.hubTopics;
+  data.hubTopics = [...(data.hubTopics || defaultData.hubTopics), topic];
+  try {
+    await saveSettings();
+  } catch (error) {
+    data.hubTopics = previousTopics;
+    console.error("Could not add Comm Hub topic", error);
+    alert(`Could not add topic: ${error.message || String(error)}`);
+    return;
+  }
+  input.value = "";
+  renderAdminTopics();
+  renderHub();
+});
+
+document.getElementById("openProtestBtn").addEventListener("click", openProtestDialog);
+document.getElementById("closeProtestBtn").addEventListener("click", () => document.getElementById("protestDialog").close());
+document.getElementById("cancelProtestBtn").addEventListener("click", () => document.getElementById("protestDialog").close());
+document.getElementById("protestForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const status = document.getElementById("protestStatus");
+  const season = getSeasonById(selectedSeasonId);
+  const round = season?.schedule.find((item) => item.id === document.getElementById("protestRound").value);
+  if (!round) {
+    status.textContent = "Choose a race before submitting.";
+    return;
+  }
+  const protest = {
+    name: document.getElementById("protestName").value.trim(),
+    seasonLabel: season.label,
+    round: round.round,
+    track: round.track,
+    driver: document.getElementById("protestDriver").value.trim(),
+    details: document.getElementById("protestDetails").value.trim(),
+    evidence: document.getElementById("protestEvidence").value.trim(),
+    createdAt: Date.now()
+  };
+  if (protest.evidence && !/^https?:\/\//i.test(protest.evidence)) {
+    status.textContent = "Evidence link must start with https:// or http://.";
+    return;
+  }
+  const submit = event.currentTarget.querySelector('[type="submit"]');
+  submit.disabled = true;
+  status.textContent = "Sending…";
+  try {
+    if (useFirebase) {
+      await addDoc(collection(db, "protests"), protest);
+    } else {
+      data.protests = [...(data.protests || []), { ...protest, id: `p${Date.now()}` }];
+      saveLocal();
+    }
+    event.currentTarget.reset();
+    status.textContent = "Protest sent to the league admins.";
+    if (!useFirebase && document.getElementById("adminPanel").classList.contains("hidden") === false) renderAdminProtests();
+    window.setTimeout(() => document.getElementById("protestDialog").close(), 1100);
+  } catch (error) {
+    console.error("Could not submit protest", error);
+    status.textContent = `Could not send protest: ${error.message || String(error)}`;
+  } finally {
+    submit.disabled = false;
+  }
 });
 
 document.getElementById("dailyMessageIsPoll").addEventListener("change", (event) => {
@@ -1452,8 +1632,9 @@ document.getElementById("hubForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = document.getElementById("hubName").value.trim();
   const text = document.getElementById("hubMessage").value.trim();
+  const topic = document.getElementById("hubTopic").value;
   if (!name || !text) return;
-  await postMessage(name, text);
+  await postMessage(name, text, topic);
   document.getElementById("hubMessage").value = "";
   if (!useFirebase) renderHub();
 });
@@ -1476,7 +1657,6 @@ initFirebase().then(() => {
   const initial = location.hash.replace("#", "") || "home";
   if (document.getElementById(initial)) showSection(initial);
   else showSection("home");
-  if (useFirebase) setStatusBanner("Connected to Firebase · live shared data");
 });
 
 if ("serviceWorker" in navigator && window.isSecureContext) {

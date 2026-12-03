@@ -45,13 +45,44 @@ service cloud.firestore {
     match /messages/{doc} {
       allow read: if true;
       allow create: if true
-        && request.resource.data.keys().hasOnly(['name', 'text', 'ts'])
+        && request.resource.data.keys().hasOnly(['name', 'text', 'topic', 'ts'])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 40
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
-        && request.resource.data.text.size() <= 500;
+        && request.resource.data.text.size() <= 500
+        && (!('topic' in request.resource.data)
+          || (request.resource.data.topic is string
+            && request.resource.data.topic.size() > 0
+            && request.resource.data.topic.size() <= 32));
+      allow update, delete: if isBroskiAdmin();
+    }
+    match /protests/{doc} {
+      allow read: if isBroskiAdmin();
+      allow create: if request.resource.data.keys().hasOnly([
+          'name', 'seasonLabel', 'round', 'track', 'driver', 'details', 'evidence', 'createdAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.seasonLabel is string
+        && request.resource.data.seasonLabel.size() <= 80
+        && request.resource.data.round is int
+        && request.resource.data.round > 0
+        && request.resource.data.track is string
+        && request.resource.data.track.size() <= 100
+        && request.resource.data.driver is string
+        && request.resource.data.driver.size() > 0
+        && request.resource.data.driver.size() <= 100
+        && request.resource.data.details is string
+        && request.resource.data.details.size() > 0
+        && request.resource.data.details.size() <= 1200
+        && request.resource.data.evidence is string
+        && request.resource.data.evidence.size() <= 500
+        && (request.resource.data.evidence == ''
+          || request.resource.data.evidence.matches('https?://.*'))
+        && request.resource.data.createdAt is int;
       allow update, delete: if isBroskiAdmin();
     }
   }

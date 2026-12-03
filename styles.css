@@ -307,7 +307,7 @@ main {
 
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.85rem;
   margin-bottom: 1.5rem;
 }
@@ -586,8 +586,10 @@ main {
 input[type="text"],
 input[type="password"],
 input[type="date"],
+input[type="time"],
 input[type="number"],
 input[type="file"],
+input[type="url"],
 select,
 textarea {
   width: 100%;
@@ -666,6 +668,173 @@ textarea {
   grid-column: 1 / -1;
 }
 
+.season-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.8rem;
+  margin-bottom: 0.5rem;
+}
+
+.season-controls .season-picker {
+  margin-bottom: 0;
+  flex: 1;
+}
+
+.admin-tabs {
+  display: flex;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.25rem 0 0.85rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-tab {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  padding: 0.55rem 0.9rem;
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.admin-tab.active {
+  color: var(--text);
+  border-color: rgba(255, 138, 61, 0.7);
+  background: rgba(255, 138, 61, 0.12);
+}
+
+.admin-tab-panel {
+  display: none;
+  padding-top: 1rem;
+}
+
+.admin-tab-panel.active {
+  display: block;
+  animation: fadeIn 0.2s ease;
+}
+
+.help-details {
+  margin: -0.3rem 0 0.9rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.help-details summary {
+  cursor: pointer;
+}
+
+.inline-input {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.inline-input .btn {
+  flex: 0 0 auto;
+}
+
+.topic-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.topic-chip,
+.hub-topic {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  padding: 0.2rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.hub-topic {
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+
+.topic-remove {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.topic-remove:hover {
+  color: var(--danger);
+}
+
+.app-dialog {
+  width: min(540px, calc(100vw - 2rem));
+  max-height: min(90vh, 760px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem;
+  background: var(--bg-card);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.app-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.dialog-header h2 {
+  margin: 0.2rem 0 0;
+  font-family: var(--display);
+}
+
+.protest-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.protest-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.protest-item p {
+  margin: 0.45rem 0;
+  white-space: pre-wrap;
+}
+
+.protest-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.protest-item-head span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.protest-item a {
+  color: var(--accent-2);
+}
+
 .error {
   color: var(--danger);
   font-size: 0.9rem;
@@ -741,6 +910,11 @@ code {
 @media (max-width: 520px) {
   .stats-row {
     grid-template-columns: 1fr;
+  }
+
+  .season-controls {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 

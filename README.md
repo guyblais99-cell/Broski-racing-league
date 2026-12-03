@@ -61,8 +61,6 @@ Rules summary:
 
 Open the site. It will seed demo schedule + sample results into Firestore once.
 
-Home shows **Data: Live** when connected.
-
 Admin → sign in with the **Email/Password** user you created.
 
 ---
@@ -106,8 +104,9 @@ The cached app shell can open without a connection; Firebase data still requires
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls
 - Drivers — roster from results
-- Comm Hub — shared message board
-- Admin — JSON results upload, weekly season timing, schedule edits/additions, season creation, points, daily messages/polls, export/import
+- Comm Hub — shared message board with admin-managed topics
+- Standings — public protest form; submissions are available to admins in the Community section
+- Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings
 
 ### Results JSON upload
 
@@ -125,6 +124,7 @@ After each iRacing league race, upload or paste JSON. Supported shapes include s
 | firebase-config.js | **Your** Firebase keys |
 | firestore.rules | Copy into Firebase Console |
 | sample-results.json | Test upload |
+| icons/ | Android PWA and Apple touch icons |
 
 ---
 

@@ -63,10 +63,6 @@
 
       <div id="dailyMessageCard" class="card daily-message-card hidden"></div>
 
-      <div class="stats-row" id="quickStats">
-        <!-- filled by JS -->
-      </div>
-
       <div class="card podium-section">
         <div class="section-head tight">
           <h2>Championship Podium</h2>
@@ -95,6 +91,10 @@
             </div>
           </div>
         </div>
+      </div>
+
+      <div class="stats-row" id="quickStats">
+        <!-- filled by JS -->
       </div>
 
       <div class="card season-results-card">
@@ -169,9 +169,12 @@
         <p class="muted" id="standingsSeasonDescription">Points after all uploaded race results. Drop rules can be adjusted in admin.</p>
       </div>
       <div class="card">
-        <div class="form-row season-picker">
-          <label for="standingsSeasonSelect">Season</label>
-          <select id="standingsSeasonSelect"></select>
+        <div class="season-controls">
+          <div class="form-row season-picker">
+            <label for="standingsSeasonSelect">Season</label>
+            <select id="standingsSeasonSelect"></select>
+          </div>
+          <button type="button" class="btn primary" id="openProtestBtn">Submit a protest</button>
         </div>
         <div class="table-wrap">
           <table class="data-table standings-table" id="standingsTable">
@@ -195,6 +198,44 @@
         <div id="seasonRaceStats"></div>
       </div>
     </section>
+
+    <dialog id="protestDialog" class="app-dialog">
+      <div class="dialog-header">
+        <div>
+          <p class="eyebrow">Race review</p>
+          <h2>Submit a protest</h2>
+        </div>
+        <button type="button" class="btn small ghost" id="closeProtestBtn" aria-label="Close">Close</button>
+      </div>
+      <p class="muted small">Send the league admins the key details. Please submit one incident per form.</p>
+      <form id="protestForm">
+        <div class="form-row">
+          <label for="protestName">Your name</label>
+          <input type="text" id="protestName" maxlength="60" required />
+        </div>
+        <div class="form-row">
+          <label for="protestRound">Race / round</label>
+          <select id="protestRound" required></select>
+        </div>
+        <div class="form-row">
+          <label for="protestDriver">Other driver(s) involved</label>
+          <input type="text" id="protestDriver" maxlength="100" required />
+        </div>
+        <div class="form-row">
+          <label for="protestDetails">What happened?</label>
+          <textarea id="protestDetails" rows="4" maxlength="1200" required></textarea>
+        </div>
+        <div class="form-row">
+          <label for="protestEvidence">Replay / evidence link (optional)</label>
+          <input type="url" id="protestEvidence" maxlength="500" placeholder="https://" />
+        </div>
+        <p id="protestStatus" class="muted small" role="status"></p>
+        <div class="btn-row">
+          <button type="submit" class="btn primary">Send protest</button>
+          <button type="button" class="btn ghost" id="cancelProtestBtn">Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
     <!-- RESULTS -->
     <section id="results" class="section">
@@ -237,6 +278,10 @@
             <div class="form-row">
               <label>Display name</label>
               <input type="text" id="hubName" maxlength="32" placeholder="Your name" required />
+            </div>
+            <div class="form-row">
+              <label for="hubTopic">Topic</label>
+              <select id="hubTopic"></select>
             </div>
             <div class="form-row">
               <label>Message</label>
@@ -287,150 +332,185 @@
           <button type="button" class="btn small danger" id="resetDataBtn">Reset demo data</button>
         </div>
 
-        <div class="admin-grid">
-          <div class="card">
-            <h3>Upload race results (JSON)</h3>
-            <p class="muted small">Paste or upload a results JSON. Supported shapes:</p>
-            <ul class="muted small">
-              <li>Simple array of <code>{ name, position, points?, incidents? }</code></li>
-              <li>Object with <code>results</code> or <code>session_results</code> arrays</li>
-              <li>iRacing-style <code>session_results[].results[]</code> (display_name / finish_position)</li>
-            </ul>
-            <div class="form-row">
-              <label>Round (schedule entry)</label>
-              <select id="uploadRound"></select>
-            </div>
-            <div class="form-row">
-              <label>JSON file</label>
-              <input type="file" id="jsonFile" accept=".json,application/json" />
-            </div>
-            <div class="form-row">
-              <label>Or paste JSON</label>
-              <textarea id="jsonPaste" rows="8" placeholder='[{"name":"Driver A","position":1,"points":25}, ...]'></textarea>
-            </div>
-            <button type="button" class="btn primary" id="processUpload">Process &amp; save results</button>
-            <p id="uploadStatus" class="muted small"></p>
-          </div>
+        <nav class="admin-tabs" aria-label="Admin sections">
+          <button type="button" class="admin-tab active" data-admin-tab="results">Results &amp; scoring</button>
+          <button type="button" class="admin-tab" data-admin-tab="events">Events &amp; seasons</button>
+          <button type="button" class="admin-tab" data-admin-tab="community">Community</button>
+          <button type="button" class="admin-tab" data-admin-tab="settings">League &amp; data</button>
+        </nav>
 
-          <div class="card">
-            <h3>Season race timing</h3>
-            <p class="muted small">Set the first race date and start time once. Later rounds repeat every 7 days on that weekday.</p>
-            <div class="form-row">
-              <label>First race date</label>
-              <input type="date" id="seasonFirstRaceDate" />
+        <div class="admin-tab-panel active" data-admin-panel="results">
+          <div class="admin-grid">
+            <div class="card">
+              <h3>Upload race results</h3>
+              <p class="muted small">Paste or upload JSON from iRacing or use the simple results format.</p>
+              <details class="help-details">
+                <summary>Supported JSON formats</summary>
+                <ul class="muted small">
+                  <li>Array of <code>{ name, position, points?, incidents? }</code></li>
+                  <li>Object with <code>results</code> or <code>session_results</code> arrays</li>
+                  <li>iRacing <code>session_results[].results[]</code></li>
+                </ul>
+              </details>
+              <div class="form-row">
+                <label for="uploadRound">Round</label>
+                <select id="uploadRound"></select>
+              </div>
+              <div class="form-row">
+                <label for="jsonFile">JSON file</label>
+                <input type="file" id="jsonFile" accept=".json,application/json" />
+              </div>
+              <div class="form-row">
+                <label for="jsonPaste">Or paste JSON</label>
+                <textarea id="jsonPaste" rows="7" placeholder='[{"name":"Driver A","position":1,"points":25}, ...]'></textarea>
+              </div>
+              <button type="button" class="btn primary" id="processUpload">Process &amp; save results</button>
+              <p id="uploadStatus" class="muted small" role="status"></p>
             </div>
-            <div class="form-row">
-              <label>Start time (your local time)</label>
-              <input type="time" id="seasonRaceTime" />
-            </div>
-            <p class="muted small" id="seasonTimezoneHint"></p>
-            <button type="button" class="btn primary" id="saveSeasonTimingBtn">Save season timing</button>
-          </div>
-
-          <div class="card">
-            <h3>Edit schedule entry</h3>
-            <div class="form-row">
-              <label>Select round</label>
-              <select id="editRoundSelect"></select>
-            </div>
-            <div class="form-row">
-              <label>Track</label>
-              <input type="text" id="editTrack" />
-            </div>
-            <div class="form-row">
-              <label>Config</label>
-              <input type="text" id="editConfig" />
-            </div>
-            <div class="form-row">
-              <label>Status</label>
-              <select id="editStatus">
-                <option value="upcoming">Upcoming</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-            <button type="button" class="btn primary" id="saveScheduleBtn">Save schedule</button>
-          </div>
-
-          <div class="card">
-            <h3>Add schedule round</h3>
-            <p class="muted small">New rounds use the season’s weekly timing.</p>
-            <div class="form-row">
-              <label>Track</label>
-              <input type="text" id="newRoundTrack" maxlength="100" />
-            </div>
-            <div class="form-row">
-              <label>Config</label>
-              <input type="text" id="newRoundConfig" maxlength="100" />
-            </div>
-            <button type="button" class="btn primary" id="addRoundBtn">Add round</button>
-          </div>
-
-          <div class="card">
-            <h3>Points system</h3>
-            <p class="muted small">Comma-separated points for P1, P2, P3… (extra places get 0).</p>
-            <div class="form-row">
-              <label>Points scale</label>
-              <input type="text" id="pointsScale" value="25,18,15,12,10,8,6,4,2,1" />
-            </div>
-            <div class="form-row">
-              <label>Drops (worst results ignored)</label>
-              <input type="number" id="drops" min="0" max="5" value="1" />
-            </div>
-            <button type="button" class="btn primary" id="savePointsBtn">Save points rules</button>
-          </div>
-
-          <div class="card">
-            <h3>League info</h3>
-            <div class="form-row">
-              <label>League name</label>
-              <input type="text" id="leagueName" />
-            </div>
-            <div class="form-row">
-              <label>Season label</label>
-              <input type="text" id="seasonLabel" />
-            </div>
-            <button type="button" class="btn primary" id="saveLeagueBtn">Save league info</button>
-          </div>
-
-          <div class="card">
-            <h3>Create a season</h3>
-            <p class="muted small">A new season starts with an empty schedule and results. Add its rounds below.</p>
-            <div class="form-row">
-              <label for="newSeasonLabel">Season label</label>
-              <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" required />
-            </div>
-            <button type="button" class="btn primary" id="createSeasonBtn">Create and activate season</button>
-          </div>
-
-          <div class="card">
-            <h3>Daily message</h3>
-            <div class="form-row">
-              <label for="dailyMessageText">Message</label>
-              <textarea id="dailyMessageText" rows="3" maxlength="500" placeholder="Share a daily update with the league"></textarea>
-            </div>
-            <div class="form-row">
-              <label class="checkbox-label"><input type="checkbox" id="dailyMessageIsPoll" /> Make this a poll</label>
-            </div>
-            <div class="form-row hidden" id="dailyPollOptionsRow">
-              <label for="dailyPollOptions">Poll options (one per line, up to 10)</label>
-              <textarea id="dailyPollOptions" rows="4" maxlength="500" placeholder="Option one&#10;Option two"></textarea>
-            </div>
-            <div class="btn-row">
-              <button type="button" class="btn primary" id="saveDailyMessageBtn">Publish daily message</button>
-              <button type="button" class="btn ghost" id="clearDailyMessageBtn">Clear daily message</button>
+            <div class="card">
+              <h3>Points system</h3>
+              <p class="muted small">Set this once per season. Extra finishing places receive 0 points.</p>
+              <div class="form-row">
+                <label for="pointsScale">Points by finishing position</label>
+                <input type="text" id="pointsScale" value="25,18,15,12,10,8,6,4,2,1" />
+              </div>
+              <div class="form-row">
+                <label for="drops">Worst results dropped</label>
+                <input type="number" id="drops" min="0" max="5" value="1" />
+              </div>
+              <button type="button" class="btn primary" id="savePointsBtn">Save points rules</button>
             </div>
           </div>
+        </div>
 
-          <div class="card full-width">
-            <h3>Export / Import full data</h3>
-            <p class="muted small">Download a backup of all league data (schedule, results, messages, settings) or restore from a file.</p>
-            <div class="btn-row">
-              <button type="button" class="btn ghost" id="exportDataBtn">Download backup JSON</button>
-              <label class="btn ghost file-label">
-                Import backup
-                <input type="file" id="importDataFile" accept=".json" hidden />
-              </label>
+        <div class="admin-tab-panel" data-admin-panel="events">
+          <div class="admin-grid">
+            <div class="card">
+              <h3>Create a season</h3>
+              <p class="muted small">Create an empty season, then set its weekly timing and add rounds.</p>
+              <div class="form-row">
+                <label for="newSeasonLabel">Season label</label>
+                <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" />
+              </div>
+              <button type="button" class="btn primary" id="createSeasonBtn">Create and activate season</button>
+            </div>
+            <div class="card">
+              <h3>Weekly race timing</h3>
+              <p class="muted small">Set the first race date and time once. Rounds repeat every 7 days.</p>
+              <div class="form-row">
+                <label for="seasonFirstRaceDate">First race date</label>
+                <input type="date" id="seasonFirstRaceDate" />
+              </div>
+              <div class="form-row">
+                <label for="seasonRaceTime">Start time (your local time)</label>
+                <input type="time" id="seasonRaceTime" />
+              </div>
+              <p class="muted small" id="seasonTimezoneHint"></p>
+              <button type="button" class="btn primary" id="saveSeasonTimingBtn">Save weekly timing</button>
+            </div>
+            <div class="card">
+              <h3>Add a round</h3>
+              <p class="muted small">New rounds use the season’s weekly timing.</p>
+              <div class="form-row">
+                <label for="newRoundTrack">Track</label>
+                <input type="text" id="newRoundTrack" maxlength="100" />
+              </div>
+              <div class="form-row">
+                <label for="newRoundConfig">Track configuration</label>
+                <input type="text" id="newRoundConfig" maxlength="100" />
+              </div>
+              <button type="button" class="btn primary" id="addRoundBtn">Add round</button>
+            </div>
+            <div class="card">
+              <h3>Edit a round</h3>
+              <div class="form-row">
+                <label for="editRoundSelect">Round</label>
+                <select id="editRoundSelect"></select>
+              </div>
+              <div class="form-row">
+                <label for="editTrack">Track</label>
+                <input type="text" id="editTrack" />
+              </div>
+              <div class="form-row">
+                <label for="editConfig">Track configuration</label>
+                <input type="text" id="editConfig" />
+              </div>
+              <div class="form-row">
+                <label for="editStatus">Status</label>
+                <select id="editStatus">
+                  <option value="upcoming">Upcoming</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+              <button type="button" class="btn primary" id="saveScheduleBtn">Save round</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-tab-panel" data-admin-panel="community">
+          <div class="admin-grid">
+            <div class="card">
+              <h3>Communication topics</h3>
+              <p class="muted small">Add topics that people can choose when posting in the Comm Hub.</p>
+              <div class="form-row">
+                <label for="newHubTopic">New topic</label>
+                <div class="inline-input">
+                  <input type="text" id="newHubTopic" maxlength="32" placeholder="Race weekend" />
+                  <button type="button" class="btn primary" id="addHubTopicBtn">Add</button>
+                </div>
+              </div>
+              <div id="adminTopicList" class="topic-list"></div>
+            </div>
+            <div class="card">
+              <h3>Daily message</h3>
+              <div class="form-row">
+                <label for="dailyMessageText">Message</label>
+                <textarea id="dailyMessageText" rows="3" maxlength="500" placeholder="Share a daily update with the league"></textarea>
+              </div>
+              <div class="form-row">
+                <label class="checkbox-label"><input type="checkbox" id="dailyMessageIsPoll" /> Make this a poll</label>
+              </div>
+              <div class="form-row hidden" id="dailyPollOptionsRow">
+                <label for="dailyPollOptions">Poll options (one per line, up to 10)</label>
+                <textarea id="dailyPollOptions" rows="4" maxlength="500" placeholder="Option one&#10;Option two"></textarea>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn primary" id="saveDailyMessageBtn">Publish daily message</button>
+                <button type="button" class="btn ghost" id="clearDailyMessageBtn">Clear daily message</button>
+              </div>
+            </div>
+            <div class="card full-width">
+              <h3>Submitted protests</h3>
+              <div id="adminProtestList" class="protest-list"><p class="muted small">No protests submitted.</p></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-tab-panel" data-admin-panel="settings">
+          <div class="admin-grid">
+            <div class="card">
+              <h3>League info</h3>
+              <div class="form-row">
+                <label for="leagueName">League name</label>
+                <input type="text" id="leagueName" />
+              </div>
+              <div class="form-row">
+                <label for="seasonLabel">Active season label</label>
+                <input type="text" id="seasonLabel" />
+              </div>
+              <button type="button" class="btn primary" id="saveLeagueBtn">Save league info</button>
+            </div>
+            <div class="card">
+              <h3>Export / import data</h3>
+              <p class="muted small">Download a backup of league data or restore from a JSON backup.</p>
+              <div class="btn-row">
+                <button type="button" class="btn ghost" id="exportDataBtn">Download backup JSON</button>
+                <label class="btn ghost file-label">
+                  Import backup
+                  <input type="file" id="importDataFile" accept=".json" hidden />
+                </label>
+              </div>
             </div>
           </div>
         </div>
