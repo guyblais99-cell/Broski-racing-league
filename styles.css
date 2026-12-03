@@ -164,8 +164,18 @@ body {
   display: none;
 }
 
-.mobile-toggle {
+.mobile-menu-control {
+  position: relative;
+  z-index: 2;
   display: none;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.mobile-toggle {
+  position: relative;
+  display: none;
+  overflow: visible;
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text);
@@ -173,6 +183,15 @@ body {
   padding: 0.4rem 0.65rem;
   font-size: 1.1rem;
   cursor: pointer;
+}
+
+.mobile-hub-unread-badge {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.4rem;
+  z-index: 2;
+  margin: 0;
+  pointer-events: none;
 }
 
 main {
@@ -521,12 +540,12 @@ main {
   overflow-wrap: anywhere;
 }
 
-.schedule-event-details {
+.schedule-track-details {
   display: grid;
   gap: 0.15rem;
 }
 
-.schedule-event-details span {
+.schedule-track-details span {
   color: var(--muted);
   font-size: 0.82rem;
 }
@@ -588,7 +607,7 @@ main {
     grid-template-areas:
       "round status"
       "date date"
-      "event event"
+      "track track"
       "cars cars";
     gap: 0 0.6rem;
     padding: 0.3rem 0.55rem;
@@ -599,7 +618,7 @@ main {
 
   #scheduleTable td:nth-child(1) { grid-area: round; }
   #scheduleTable td:nth-child(2) { grid-area: date; }
-  #scheduleTable td:nth-child(3) { grid-area: event; }
+  #scheduleTable td:nth-child(3) { grid-area: track; }
   #scheduleTable td:nth-child(4) { grid-area: cars; }
   #scheduleTable td:nth-child(5) { grid-area: status; }
 
@@ -1309,6 +1328,10 @@ code {
   }
 
   .mobile-toggle {
+    display: inline-flex;
+  }
+
+  .mobile-menu-control {
     display: inline-flex;
   }
 

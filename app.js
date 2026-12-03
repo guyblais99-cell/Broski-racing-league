@@ -925,7 +925,7 @@ function renderSchedule() {
     .map(
       (s) => `<tr>
       <td data-label="Round">R${s.round}</td><td data-label="Date &amp; time">${formatRaceDateTime(s)}</td>
-      <td data-label="Event"><div class="schedule-event-details">
+      <td data-label="Track"><div class="schedule-track-details">
         <strong>${escapeHtml(s.track)}</strong><span>${escapeHtml(s.config || "")}</span>
       </div></td>
       <td data-label="Cars">${escapeHtml(formatSeasonCars(data))}</td>
@@ -1140,9 +1140,21 @@ function initializeHubReadState() {
 function updateHubUnreadIndicators() {
   const badge = document.getElementById("hubUnreadBadge");
   const status = document.getElementById("hubUnreadStatus");
+  const mobileToggle = document.getElementById("mobileToggle");
+  let mobileBadge = document.getElementById("mobileHubUnreadBadge");
+  if (!mobileBadge) {
+    mobileBadge = document.createElement("span");
+    mobileBadge.id = "mobileHubUnreadBadge";
+    mobileBadge.className = "hub-unread-badge mobile-hub-unread-badge";
+    mobileBadge.setAttribute("aria-hidden", "true");
+    mobileBadge.hidden = true;
+    (document.querySelector(".mobile-menu-control") || mobileToggle).appendChild(mobileBadge);
+  }
   if (!hubMessageSourceReady) {
     badge.hidden = true;
+    mobileBadge.hidden = true;
     status.hidden = true;
+    mobileToggle.setAttribute("aria-label", "Menu");
     return;
   }
   initializeHubReadState();
@@ -1150,6 +1162,12 @@ function updateHubUnreadIndicators() {
   badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
   badge.hidden = unreadCount === 0;
   badge.setAttribute("aria-label", `${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}`);
+  mobileBadge.textContent = badge.textContent;
+  mobileBadge.hidden = badge.hidden;
+  mobileToggle.setAttribute(
+    "aria-label",
+    unreadCount ? `Menu, ${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}` : "Menu"
+  );
   status.textContent = unreadCount ? `${unreadCount} new message${unreadCount === 1 ? "" : "s"}` : "";
   status.hidden = unreadCount === 0;
 }

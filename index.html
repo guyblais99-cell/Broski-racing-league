@@ -44,7 +44,10 @@
         <a href="#about" class="nav-link" data-section="about">About</a>
         <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
       </nav>
-      <button class="mobile-toggle" id="mobileToggle" aria-label="Menu">☰</button>
+      <div class="mobile-menu-control">
+        <button class="mobile-toggle" id="mobileToggle" aria-label="Menu">☰</button>
+        <span id="mobileHubUnreadBadge" class="hub-unread-badge mobile-hub-unread-badge" aria-hidden="true" hidden></span>
+      </div>
     </div>
   </header>
 
@@ -137,7 +140,7 @@
               <tr>
                 <th>Round</th>
                 <th>Date &amp; local time</th>
-                <th>Event</th>
+                <th>Track</th>
                 <th>Cars</th>
                 <th>Status</th>
               </tr>
