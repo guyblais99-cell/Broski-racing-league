@@ -373,9 +373,13 @@
         </div>
 
         <div class="admin-tab-panel" data-admin-panel="events">
+          <p class="active-season-context">Managing active season: <strong id="eventActiveSeasonLabel"></strong></p>
           <div class="admin-grid">
             <div class="card">
-              <h3>Season setup</h3>
+              <div class="season-card-heading">
+                <h3>Season setup</h3>
+                <button type="button" class="btn small ghost" id="addSeasonBtn">Add season</button>
+              </div>
               <details id="seasonSetupDetails">
                 <summary id="seasonSetupSummary">Create a season and set weekly timing</summary>
                 <p class="muted small">Enter a season label to create a season with this timing, or leave it blank to update timing for the active season. Rounds repeat every 7 days.</p>
@@ -392,12 +396,12 @@
                   <input type="time" id="seasonRaceTime" />
                 </div>
                 <p class="muted small" id="seasonTimezoneHint"></p>
-                <button type="button" class="btn primary" id="createSeasonBtn">Save season setup</button>
+                <button type="button" class="btn primary" id="createSeasonBtn">Save active season timing</button>
               </details>
             </div>
             <div class="card">
               <h3>Add a round</h3>
-              <p class="muted small">New rounds use the season’s weekly timing.</p>
+              <p class="muted small" id="addRoundSeasonContext"></p>
               <div class="form-row">
                 <label for="newRoundTrack">Track</label>
                 <input type="text" id="newRoundTrack" maxlength="100" />
@@ -410,6 +414,7 @@
             </div>
             <div class="card">
               <h3>Edit a round</h3>
+              <p class="muted small" id="editRoundSeasonContext"></p>
               <div class="form-row">
                 <label for="editRoundSelect">Round</label>
                 <select id="editRoundSelect"></select>

@@ -952,6 +952,13 @@ function renderAdmin() {
   }
 }
 
+function updateSeasonSetupButton() {
+  const label = document.getElementById("newSeasonLabel").value.trim();
+  document.getElementById("createSeasonBtn").textContent = label
+    ? "Create and activate season"
+    : "Save active season timing";
+}
+
 function fillAdminForms() {
   const opts = data.schedule
     .slice()
@@ -979,6 +986,13 @@ function fillAdminForms() {
     ? `${data.seasonLabel || "Active season"} · weekly timing set`
     : "Create a season and set weekly timing";
   document.getElementById("seasonSetupDetails").open = !hasSeasonTiming;
+  document.getElementById("eventActiveSeasonLabel").textContent = data.seasonLabel || defaultData.seasonLabel;
+  const nextRound = Math.max(0, ...data.schedule.map((item) => Number(item.round) || 0)) + 1;
+  document.getElementById("addRoundSeasonContext").textContent =
+    `Adds round ${nextRound} to ${data.seasonLabel || defaultData.seasonLabel}, using its saved weekly timing.`;
+  document.getElementById("editRoundSeasonContext").textContent =
+    `Edits rounds in ${data.seasonLabel || defaultData.seasonLabel}.`;
+  updateSeasonSetupButton();
   const editSel = document.getElementById("editRoundSelect");
   const loadEdit = () => {
     const s = data.schedule.find((x) => x.id === editSel.value);
@@ -1162,6 +1176,13 @@ document.getElementById("standingsSeasonSelect").addEventListener("change", (eve
 document.querySelectorAll(".admin-tab").forEach((tab) => {
   tab.addEventListener("click", () => showAdminTab(tab.dataset.adminTab));
 });
+
+document.getElementById("addSeasonBtn").addEventListener("click", () => {
+  const details = document.getElementById("seasonSetupDetails");
+  details.open = true;
+  document.getElementById("newSeasonLabel").focus();
+});
+document.getElementById("newSeasonLabel").addEventListener("input", updateSeasonSetupButton);
 
 document.getElementById("addHubTopicBtn").addEventListener("click", async () => {
   if (useFirebase && !isFirebaseAdmin()) return alert("Admin login required.");

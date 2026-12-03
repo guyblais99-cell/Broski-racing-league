@@ -676,10 +676,48 @@ textarea {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
+  align-items: start;
 }
 
 .admin-grid .full-width {
   grid-column: 1 / -1;
+}
+
+.active-season-context {
+  margin: 0 0 0.85rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.88rem;
+}
+
+.active-season-context strong {
+  color: var(--text);
+}
+
+.season-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.season-card-heading h3 {
+  margin-bottom: 0.75rem;
+}
+
+.season-card-heading .btn {
+  margin-bottom: 0.75rem;
+}
+
+.admin-grid details {
+  padding-top: 0.25rem;
+}
+
+.admin-grid details[open] summary {
+  margin-bottom: 0.5rem;
 }
 
 .season-controls {
