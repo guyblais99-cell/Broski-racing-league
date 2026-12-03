@@ -1467,19 +1467,66 @@ async function refreshProtests() {
   renderAdminProtests();
 }
 
+async function deleteProtests(ids) {
+  const uniqueIds = [...new Set(ids)];
+  if (useFirebase) {
+    for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+      const batch = writeBatch(db);
+      uniqueIds.slice(offset, offset + 500).forEach((id) => {
+        batch.delete(doc(db, "protests", id));
+      });
+      await batch.commit();
+    }
+  } else {
+    const idsToDelete = new Set(uniqueIds);
+    const previousProtests = data.protests || [];
+    data.protests = previousProtests.filter((protest) => !idsToDelete.has(protest.id));
+    try {
+      saveLocal();
+    } catch (error) {
+      data.protests = previousProtests;
+      throw error;
+    }
+  }
+  const idsToDelete = new Set(uniqueIds);
+  data.protests = (data.protests || []).filter((protest) => !idsToDelete.has(protest.id));
+  renderAdminProtests();
+}
+
 function renderAdminProtests() {
   const list = document.getElementById("adminProtestList");
   if (!list) return;
   const protests = data.protests || [];
   list.innerHTML = protests.length ? protests.map((protest) =>
     `<article class="protest-item">
-      <div class="protest-item-head"><strong>${escapeHtml(protest.name)}</strong><span>${new Date(protest.createdAt).toLocaleString()}</span></div>
+      <div class="protest-item-head">
+        <label class="checkbox-label"><input type="checkbox" data-protest-id="${escapeHtml(protest.id)}" /><strong>${escapeHtml(protest.name)}</strong></label>
+        <span>${new Date(protest.createdAt).toLocaleString()}</span>
+      </div>
       <p class="muted small">${escapeHtml(protest.seasonLabel)} · R${escapeHtml(protest.round)} · ${escapeHtml(protest.track)} · Involved: ${escapeHtml(protest.driver)}</p>
       <p>${escapeHtml(protest.details)}</p>
       ${protest.replayTimestamp ? `<p class="muted small">Replay timestamp: ${escapeHtml(protest.replayTimestamp)}</p>` : ""}
       ${protest.evidence ? `<a href="${escapeHtml(protest.evidence)}" target="_blank" rel="noopener noreferrer">Open evidence</a>` : ""}
     </article>`
   ).join("") : `<p class="muted small">No protests submitted.</p>`;
+  list.querySelectorAll("[data-protest-id]").forEach((checkbox) => {
+    checkbox.addEventListener("change", updateAdminProtestControls);
+  });
+  updateAdminProtestControls();
+}
+
+function updateAdminProtestControls() {
+  const list = document.getElementById("adminProtestList");
+  const checkboxes = [...list.querySelectorAll("[data-protest-id]")];
+  const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+  const selectAll = document.getElementById("selectAllProtests");
+  selectAll.disabled = checkboxes.length === 0;
+  selectAll.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+  selectAll.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
+  document.getElementById("deleteSelectedProtests").disabled = selectedCount === 0;
+  document.getElementById("clearAllProtests").disabled = (data.protests || []).length === 0;
+  document.getElementById("adminProtestCount").textContent =
+    `${(data.protests || []).length} ${(data.protests || []).length === 1 ? "protest" : "protests"}`;
 }
 
 function openProtestDialog() {
@@ -1860,11 +1907,96 @@ document.getElementById("clearAllChatMessages").addEventListener("click", async 
   }
 });
 
+document.getElementById("selectAllProtests").addEventListener("change", (event) => {
+  document.querySelectorAll("#adminProtestList [data-protest-id]").forEach((checkbox) => {
+    checkbox.checked = event.target.checked;
+  });
+  updateAdminProtestControls();
+});
+
+document.getElementById("refreshAdminProtests").addEventListener("click", async () => {
+  const status = document.getElementById("adminProtestStatus");
+  status.classList.remove("error");
+  status.textContent = "Refreshing protests…";
+  try {
+    await refreshProtests();
+    status.textContent = "";
+  } catch (error) {
+    console.error("Could not refresh protests", error);
+    status.classList.add("error");
+    status.textContent = `Could not refresh protests: ${error.message || String(error)}`;
+  }
+});
+
+document.getElementById("deleteSelectedProtests").addEventListener("click", async () => {
+  if (useFirebase ? !isFirebaseAdmin() : sessionStorage.getItem("broski_admin") !== "1") {
+    return alert("Admin login required.");
+  }
+  const ids = [...document.querySelectorAll("#adminProtestList [data-protest-id]:checked")]
+    .map((checkbox) => checkbox.dataset.protestId);
+  if (!ids.length) return;
+  if (!confirm(`Permanently delete ${ids.length} selected ${ids.length === 1 ? "protest" : "protests"}?`)) return;
+  const status = document.getElementById("adminProtestStatus");
+  status.classList.remove("error");
+  status.textContent = "Deleting selected protests…";
+  try {
+    await deleteProtests(ids);
+    status.textContent = `Deleted ${ids.length} ${ids.length === 1 ? "protest" : "protests"}.`;
+  } catch (error) {
+    console.error("Could not delete selected protests", error);
+    const message = error.message || String(error);
+    let refreshError = "";
+    try {
+      await refreshProtests();
+    } catch (loadError) {
+      console.error("Could not refresh protests after delete failure", loadError);
+      refreshError = ` The list could not be refreshed: ${loadError.message || String(loadError)}`;
+    }
+    status.classList.add("error");
+    status.textContent = `Delete failed; some batches may already be deleted: ${message}.${refreshError}`;
+  }
+});
+
+document.getElementById("clearAllProtests").addEventListener("click", async () => {
+  if (useFirebase ? !isFirebaseAdmin() : sessionStorage.getItem("broski_admin") !== "1") {
+    return alert("Admin login required.");
+  }
+  if (!confirm("Permanently delete every protest? This cannot be undone.")) return;
+  const status = document.getElementById("adminProtestStatus");
+  status.classList.remove("error");
+  status.textContent = "Finding all protests…";
+  try {
+    const ids = useFirebase
+      ? (await getDocs(collection(db, "protests"))).docs.map((protestDoc) => protestDoc.id)
+      : (data.protests || []).map((protest) => protest.id);
+    if (!ids.length) {
+      status.textContent = "There are no protests to delete.";
+      return;
+    }
+    status.textContent = "Deleting all protests…";
+    await deleteProtests(ids);
+    status.textContent = `Deleted all ${ids.length} protests.`;
+  } catch (error) {
+    console.error("Could not clear protests", error);
+    const message = error.message || String(error);
+    let refreshError = "";
+    try {
+      await refreshProtests();
+    } catch (loadError) {
+      console.error("Could not refresh protests after clear failure", loadError);
+      refreshError = ` The list could not be refreshed: ${loadError.message || String(loadError)}`;
+    }
+    status.classList.add("error");
+    status.textContent = `Clear failed; some batches may already be deleted: ${message}.${refreshError}`;
+  }
+});
+
 document.getElementById("openProtestBtn").addEventListener("click", openProtestDialog);
 document.getElementById("closeProtestBtn").addEventListener("click", () => document.getElementById("protestDialog").close());
 document.getElementById("cancelProtestBtn").addEventListener("click", () => document.getElementById("protestDialog").close());
 document.getElementById("protestForm").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const form = event.currentTarget;
   const status = document.getElementById("protestStatus");
   const season = getSeasonById(selectedSeasonId);
   const round = season?.schedule.find((item) => item.id === document.getElementById("protestRound").value);
@@ -1887,7 +2019,7 @@ document.getElementById("protestForm").addEventListener("submit", async (event) 
     status.textContent = "Evidence link must start with https:// or http://.";
     return;
   }
-  const submit = event.currentTarget.querySelector('[type="submit"]');
+  const submit = form.querySelector('[type="submit"]');
   submit.disabled = true;
   status.textContent = "Sending…";
   try {
@@ -1897,7 +2029,7 @@ document.getElementById("protestForm").addEventListener("submit", async (event) 
       data.protests = [...(data.protests || []), { ...protest, id: `p${Date.now()}` }];
       saveLocal();
     }
-    event.currentTarget.reset();
+    form.reset();
     status.textContent = "Protest sent to the league admins.";
     if (!useFirebase && document.getElementById("adminPanel").classList.contains("hidden") === false) renderAdminProtests();
     window.setTimeout(() => document.getElementById("protestDialog").close(), 1100);

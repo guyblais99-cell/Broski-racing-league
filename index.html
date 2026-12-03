@@ -557,7 +557,22 @@
               </div>
             </div>
             <div class="card full-width">
-              <h3>Submitted protests</h3>
+              <div class="admin-chat-toolbar">
+                <div>
+                  <h3>Submitted protests</h3>
+                  <p class="muted small">Delete selected protests or permanently clear all submissions.</p>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn small ghost" id="refreshAdminProtests">Refresh list</button>
+                  <button type="button" class="btn small danger" id="deleteSelectedProtests" disabled>Delete selected</button>
+                  <button type="button" class="btn small danger" id="clearAllProtests" disabled>Clear all protests</button>
+                </div>
+              </div>
+              <div class="admin-chat-list-controls">
+                <label class="checkbox-label"><input type="checkbox" id="selectAllProtests" disabled /> Select all listed</label>
+                <span id="adminProtestCount" class="muted small"></span>
+              </div>
+              <p id="adminProtestStatus" class="muted small" role="status"></p>
               <div id="adminProtestList" class="protest-list"><p class="muted small">No protests submitted.</p></div>
             </div>
           </div>

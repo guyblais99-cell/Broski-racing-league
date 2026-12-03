@@ -107,7 +107,7 @@ The cached app shell can open without a connection; Firebase data still requires
 - Drivers — roster from results
 - Group Chat — separate topic boards; choosing a posting topic opens that board, the mobile composer collapses by default, and Admin can filter messages by topic before deleting selected messages or clearing history
 - Standings — public protest form with an optional replay timestamp; submissions are available to admins in the Community section
-- Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings; the active season label follows the season marked current, seasons can be renamed or deleted, rounds can be edited or deleted with their results, and the original demo season can be restored without replacing existing seasons
+- Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings; admins can filter/delete chat messages and delete selected or all protests; the active season label follows the season marked current, seasons can be renamed or deleted, rounds can be edited or deleted with their results, and the original demo season can be restored without replacing existing seasons
 
 ### Results JSON upload
 
