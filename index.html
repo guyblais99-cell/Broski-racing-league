@@ -382,9 +382,10 @@
                 <input type="text" id="pointsScale" value="25,18,15,12,10,8,6,4,2,1" />
               </div>
               <div class="form-row">
-                <label for="drops">Worst results dropped</label>
+                <label for="drops">Lowest event scores dropped</label>
                 <input type="number" id="drops" min="0" max="5" value="1" />
               </div>
+              <p class="muted small">With five events, set this to 1 to count each driver's best four. Missing scheduled events score 0, so a missed event can be dropped instead of a completed score.</p>
               <button type="button" class="btn primary" id="savePointsBtn">Save points rules</button>
             </div>
           </div>

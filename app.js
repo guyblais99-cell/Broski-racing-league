@@ -618,15 +618,24 @@ async function postMessage(name, text, topic) {
 function computeStandings(season = data) {
   const scale = season.pointsScale || defaultData.pointsScale;
   const drops = Number(season.drops) || 0;
+  const results = season.results || {};
+  const scheduledRoundIds = (season.schedule || [])
+    .map((round) => round.id)
+    .filter((id) => id != null)
+    .map(String);
+  const roundIds = scheduledRoundIds.length ? scheduledRoundIds : Object.keys(results);
+  const scheduledRoundIdSet = new Set(roundIds);
   const map = new Map();
-  Object.values(season.results || {}).forEach((rows) => {
+  Object.entries(results).forEach(([roundId, rows]) => {
+    if (scheduledRoundIds.length && !scheduledRoundIdSet.has(roundId)) return;
+    if (!Array.isArray(rows)) return;
     rows.forEach((r) => {
       if (!map.has(r.name)) {
-        map.set(r.name, { name: r.name, pointsList: [], wins: 0, podiums: 0, starts: 0, best: 99 });
+        map.set(r.name, { name: r.name, pointsByRound: new Map(), wins: 0, podiums: 0, starts: 0, best: 99 });
       }
       const d = map.get(r.name);
       const pts = r.points != null ? r.points : scale[r.position - 1] || 0;
-      d.pointsList.push(pts);
+      d.pointsByRound.set(roundId, pts);
       d.starts += 1;
       if (r.position === 1) d.wins += 1;
       if (r.position <= 3) d.podiums += 1;
@@ -635,8 +644,10 @@ function computeStandings(season = data) {
   });
   return Array.from(map.values())
     .map((d) => {
-      const sorted = [...d.pointsList].sort((a, b) => a - b);
-      const counted = drops > 0 ? sorted.slice(drops) : sorted;
+      const sorted = roundIds
+        .map((roundId) => d.pointsByRound.get(roundId) ?? 0)
+        .sort((a, b) => a - b);
+      const counted = drops > 0 ? sorted.slice(Math.min(drops, sorted.length)) : sorted;
       return {
         name: d.name,
         points: counted.reduce((s, v) => s + v, 0),
@@ -810,9 +821,11 @@ function renderSchedule() {
 function renderStandings() {
   const season = getSeasonById(selectedSeasonId);
   const standings = computeStandings(season || {});
+  const eventCount = season?.schedule?.length || 0;
+  const dropCount = Math.min(Number(season?.drops) || 0, eventCount);
   document.getElementById("standingsSeasonDescription").textContent =
     season
-      ? `${season.label} · points after uploaded race results. Drop rules: ${season.drops || 0}.`
+      ? `${season.label} · counting the best ${eventCount - dropCount} of ${eventCount} scheduled events. Missing events score 0.`
       : data.seasons.length
         ? "Select a season to view its standings."
         : "No seasons are available yet.";
