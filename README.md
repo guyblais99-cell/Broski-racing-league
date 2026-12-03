@@ -124,7 +124,7 @@ After each iRacing league race, upload or paste JSON. Supported shapes include s
 | firebase-config.js | **Your** Firebase keys |
 | firestore.rules | Copy into Firebase Console |
 | sample-results.json | Test upload |
-| icons/ | Android PWA and Apple touch icons |
+| icon-192.png, icon-512.png, apple-touch-icon.png | Android PWA and Apple touch icons |
 
 ---
 
