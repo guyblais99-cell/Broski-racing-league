@@ -1,27 +1,8 @@
 import { firebaseConfig, FIREBASE_ENABLED } from "./firebase-config.js";
 
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-import {
-  getAuth,
-  signInWithEmailAndPassword,
-  signOut,
-  onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
-import {
-  getFirestore,
-  doc,
-  getDoc,
-  setDoc,
-  collection,
-  getDocs,
-  addDoc,
-  onSnapshot,
-  query,
-  orderBy,
-  limit,
-  deleteDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
+let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
+let query, orderBy, where, limit, deleteDoc, serverTimestamp;
 
 const LOCAL_KEY = "broski_league_data_v1";
 
@@ -79,7 +60,11 @@ const defaultData = {
       text: "Welcome to Broski Racing. Results are uploaded by admin after each round.",
       ts: Date.now() - 1000 * 60 * 60 * 48
     }
-  ]
+  ],
+  dailyMessage: null,
+  dailyVotes: [],
+  seasons: [],
+  activeSeasonId: "season-current"
 };
 
 let auth = null;
@@ -88,6 +73,74 @@ let useFirebase = false;
 let adminUser = null;
 let data = structuredClone(defaultData);
 let unsubMessages = null;
+let unsubDailyMessage = null;
+let unsubDailyVotes = null;
+let selectedSeasonId = null;
+
+function seasonSnapshot(id, label) {
+  return {
+    id,
+    label,
+    schedule: structuredClone(data.schedule || []),
+    results: structuredClone(data.results || {}),
+    pointsScale: structuredClone(data.pointsScale || defaultData.pointsScale),
+    drops: Number(data.drops) || 0,
+    createdAt: Date.now()
+  };
+}
+
+function syncActiveSeason() {
+  const season = data.seasons?.find((item) => item.id === data.activeSeasonId);
+  if (!season) return;
+  season.label = data.seasonLabel || season.label;
+  season.schedule = structuredClone(data.schedule || []);
+  season.results = structuredClone(data.results || {});
+  season.pointsScale = structuredClone(data.pointsScale || defaultData.pointsScale);
+  season.drops = Number(data.drops) || 0;
+}
+
+function activateSeason(season) {
+  data.activeSeasonId = season.id;
+  data.seasonLabel = season.label;
+  data.schedule = structuredClone(season.schedule || []);
+  data.results = structuredClone(season.results || {});
+  data.pointsScale = structuredClone(season.pointsScale || defaultData.pointsScale);
+  data.drops = Number(season.drops) || 0;
+  selectedSeasonId = season.id;
+}
+
+function ensureSeasonModel() {
+  data.dailyMessage = data.dailyMessage || null;
+  data.dailyVotes = Array.isArray(data.dailyVotes) ? data.dailyVotes : [];
+  data.seasons = Array.isArray(data.seasons) ? data.seasons : [];
+  data.seasons = data.seasons.filter((season) => season && typeof season === "object").map((season) => ({
+    ...season,
+    schedule: Array.isArray(season.schedule) ? season.schedule : [],
+    results: season.results && typeof season.results === "object" ? season.results : {},
+    pointsScale: Array.isArray(season.pointsScale) ? season.pointsScale : defaultData.pointsScale,
+    drops: Number(season.drops) || 0
+  }));
+  if (!data.seasons.length) {
+    const id = data.activeSeasonId || "season-current";
+    data.seasons.push(seasonSnapshot(id, data.seasonLabel || defaultData.seasonLabel));
+  }
+  let activeSeason = data.seasons.find((item) => item.id === data.activeSeasonId);
+  if (!activeSeason) activeSeason = data.seasons[0];
+  activateSeason(activeSeason);
+  if (!data.seasons.some((item) => item.id === selectedSeasonId)) selectedSeasonId = data.activeSeasonId;
+}
+
+function createSeasonId(label) {
+  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "season";
+  let id = `season-${base}`;
+  let suffix = 2;
+  while (data.seasons.some((season) => season.id === id)) id = `season-${base}-${suffix++}`;
+  return id;
+}
+
+function getSeasonById(id) {
+  return data.seasons.find((season) => season.id === id) || data.seasons.find((season) => season.id === data.activeSeasonId);
+}
 
 async function initFirebase() {
   if (!FIREBASE_ENABLED || !firebaseConfig.apiKey || firebaseConfig.apiKey === "YOUR_API_KEY") {
@@ -97,6 +150,29 @@ async function initFirebase() {
     return;
   }
   try {
+    const [appSdk, authSdk, firestoreSdk] = await Promise.all([
+      import("https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js"),
+      import("https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js")
+    ]);
+    ({ initializeApp } = appSdk);
+    ({ getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } = authSdk);
+    ({
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      collection,
+      getDocs,
+      addDoc,
+      onSnapshot,
+      query,
+      orderBy,
+      where,
+      limit,
+      deleteDoc,
+      serverTimestamp
+    } = firestoreSdk);
     const app = initializeApp(firebaseConfig);
     auth = getAuth(app);
     db = getFirestore(app);
@@ -107,6 +183,7 @@ async function initFirebase() {
     });
     await loadFromFirestore();
     listenMessages();
+    listenDailyMessage();
   } catch (err) {
     console.error("Firebase init failed", err);
     useFirebase = false;
@@ -138,9 +215,11 @@ function loadLocal() {
   } catch {
     data = structuredClone(defaultData);
   }
+  ensureSeasonModel();
 }
 
 function saveLocal() {
+  syncActiveSeason();
   localStorage.setItem(LOCAL_KEY, JSON.stringify(data));
 }
 
@@ -167,6 +246,24 @@ async function loadFromFirestore() {
     data.results[d.id] = d.data().entries || [];
   });
 
+  const seasonsSnap = await getDocs(collection(db, "seasons"));
+  data.seasons = seasonsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  if (!data.seasons.length) {
+    data.activeSeasonId = settings.activeSeasonId || "season-current";
+    data.seasons = [seasonSnapshot(data.activeSeasonId, data.seasonLabel)];
+  } else {
+    data.activeSeasonId = settings.activeSeasonId || data.seasons[0].id;
+    const active = data.seasons.find((season) => season.id === data.activeSeasonId) || data.seasons[0];
+    activateSeason(active);
+  }
+  const dailyMessageSnap = await getDoc(doc(db, "dailyMessages", "current"));
+  data.dailyMessage = dailyMessageSnap.exists() ? dailyMessageSnap.data() : null;
+  data.dailyVotes = [];
+  if (data.dailyMessage?.isPoll) {
+    const votesSnap = await getDocs(query(collection(db, "dailyPollVotes"), where("pollId", "==", data.dailyMessage.id)));
+    data.dailyVotes = votesSnap.docs.map((d) => d.data());
+  }
+  ensureSeasonModel();
   refreshAll();
 }
 
@@ -176,6 +273,7 @@ async function seedFirestore() {
     seasonLabel: defaultData.seasonLabel,
     pointsScale: defaultData.pointsScale,
     drops: defaultData.drops,
+    activeSeasonId: defaultData.activeSeasonId,
     seededAt: serverTimestamp()
   });
   for (const s of defaultData.schedule) {
@@ -185,9 +283,21 @@ async function seedFirestore() {
   for (const [rid, entries] of Object.entries(defaultData.results)) {
     await setDoc(doc(db, "results", rid), { entries });
   }
+  await setDoc(doc(db, "seasons", defaultData.activeSeasonId), {
+    ...seasonSnapshot(defaultData.activeSeasonId, defaultData.seasonLabel),
+    createdAt: serverTimestamp()
+  });
   for (const m of defaultData.messages) {
     await addDoc(collection(db, "messages"), { name: m.name, text: m.text, ts: m.ts });
   }
+}
+
+async function saveActiveSeason() {
+  syncActiveSeason();
+  if (useFirebase) {
+    const { id, ...season } = data.seasons.find((item) => item.id === data.activeSeasonId);
+    await setDoc(doc(db, "seasons", id), season);
+  } else saveLocal();
 }
 
 function listenMessages() {
@@ -209,6 +319,7 @@ function listenMessages() {
 }
 
 async function saveSettings() {
+  syncActiveSeason();
   if (useFirebase) {
     await setDoc(
       doc(db, "league", "settings"),
@@ -216,27 +327,121 @@ async function saveSettings() {
         leagueName: data.leagueName,
         seasonLabel: data.seasonLabel,
         pointsScale: data.pointsScale,
-        drops: data.drops
+        drops: data.drops,
+        activeSeasonId: data.activeSeasonId
       },
       { merge: true }
     );
+    await saveActiveSeason();
   } else saveLocal();
 }
 
 async function saveScheduleItem(item) {
+  syncActiveSeason();
   if (useFirebase) {
     const { id, ...rest } = item;
     await setDoc(doc(db, "schedule", id), rest, { merge: true });
+    await saveActiveSeason();
   } else saveLocal();
 }
 
 async function saveResults(roundId, entries) {
+  data.results = data.results || {};
+  data.results[roundId] = entries;
+  syncActiveSeason();
   if (useFirebase) await setDoc(doc(db, "results", roundId), { entries });
-  else {
-    data.results = data.results || {};
-    data.results[roundId] = entries;
+  if (useFirebase) await saveActiveSeason();
+  else saveLocal();
+}
+
+function getVoterId() {
+  let voterId = localStorage.getItem("broski_poll_voter");
+  if (!voterId) {
+    const bytes = new Uint8Array(16);
+    if (window.crypto?.getRandomValues) window.crypto.getRandomValues(bytes);
+    else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    voterId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem("broski_poll_voter", voterId);
+  }
+  return voterId;
+}
+
+async function loadDailyVotes() {
+  const poll = data.dailyMessage;
+  if (!poll?.isPoll) {
+    data.dailyVotes = [];
+    return;
+  }
+  if (useFirebase) {
+    const snap = await getDocs(query(collection(db, "dailyPollVotes"), where("pollId", "==", poll.id)));
+    data.dailyVotes = snap.docs.map((d) => d.data());
+  } else {
+    data.dailyVotes = (data.dailyVotes || []).filter((vote) => vote.pollId === poll.id);
+  }
+}
+
+function listenDailyMessage() {
+  if (unsubDailyMessage) unsubDailyMessage();
+  unsubDailyMessage = onSnapshot(doc(db, "dailyMessages", "current"), (snap) => {
+    if (unsubDailyVotes) unsubDailyVotes();
+    unsubDailyVotes = null;
+    data.dailyMessage = snap.exists() ? snap.data() : null;
+    if (!data.dailyMessage?.isPoll) {
+      data.dailyVotes = [];
+      renderDailyMessage();
+      return;
+    }
+    const votesQuery = query(collection(db, "dailyPollVotes"), where("pollId", "==", data.dailyMessage.id));
+    unsubDailyVotes = onSnapshot(votesQuery, (votesSnap) => {
+      data.dailyVotes = votesSnap.docs.map((d) => d.data());
+      renderDailyMessage();
+    }, (error) => {
+      console.error("Daily poll listener failed", error);
+      setStatusBanner("Daily poll could not be refreshed.");
+    });
+  }, (error) => {
+    console.error("Daily message listener failed", error);
+    setStatusBanner("Daily message could not be refreshed.");
+  });
+}
+
+async function saveDailyMessage(message) {
+  data.dailyMessage = message;
+  data.dailyVotes = [];
+  if (useFirebase) {
+    await setDoc(doc(db, "dailyMessages", "current"), message);
+  } else {
+    saveLocal();
+    renderDailyMessage();
+  }
+}
+
+async function clearDailyMessage() {
+  data.dailyMessage = null;
+  data.dailyVotes = [];
+  if (useFirebase) {
+    await deleteDoc(doc(db, "dailyMessages", "current"));
+  } else {
+    saveLocal();
+    renderDailyMessage();
+  }
+}
+
+async function castDailyPollVote(optionIndex) {
+  const poll = data.dailyMessage;
+  if (!poll?.isPoll || !Number.isInteger(optionIndex) || !poll.options?.[optionIndex]) return;
+  const voterId = getVoterId();
+  if (data.dailyVotes.some((vote) => vote.pollId === poll.id && vote.voterId === voterId)) return;
+  const vote = { pollId: poll.id, optionIndex, voterId, ts: Date.now() };
+  if (useFirebase) {
+    await setDoc(doc(db, "dailyPollVotes", `${poll.id}_${voterId}`), vote);
+    await loadDailyVotes();
+  } else {
+    data.dailyVotes.push(vote);
     saveLocal();
   }
+  localStorage.setItem(`broski_poll_voted_${poll.id}`, "1");
+  renderDailyMessage();
 }
 
 async function postMessage(name, text) {
@@ -250,11 +455,11 @@ async function postMessage(name, text) {
   }
 }
 
-function computeStandings() {
-  const scale = data.pointsScale || defaultData.pointsScale;
-  const drops = Number(data.drops) || 0;
+function computeStandings(season = data) {
+  const scale = season.pointsScale || defaultData.pointsScale;
+  const drops = Number(season.drops) || 0;
   const map = new Map();
-  Object.values(data.results || {}).forEach((rows) => {
+  Object.values(season.results || {}).forEach((rows) => {
     rows.forEach((r) => {
       if (!map.has(r.name)) {
         map.set(r.name, { name: r.name, pointsList: [], wins: 0, podiums: 0, starts: 0, best: 99 });
@@ -335,6 +540,8 @@ function renderHome() {
     .split(" ")
     .slice(0, 2)
     .join(" ");
+  document.getElementById("seasonEyebrow").textContent = `${data.seasonLabel || defaultData.seasonLabel} · Road`;
+  renderDailyMessage();
 }
 
 function renderSchedule() {
@@ -351,7 +558,11 @@ function renderSchedule() {
 }
 
 function renderStandings() {
-  document.querySelector("#standingsTable tbody").innerHTML = computeStandings()
+  const season = getSeasonById(selectedSeasonId);
+  const standings = computeStandings(season);
+  document.getElementById("standingsSeasonDescription").textContent =
+    `${season.label} · points after uploaded race results. Drop rules: ${season.drops || 0}.`;
+  document.querySelector("#standingsTable tbody").innerHTML = standings
     .map(
       (d, i) => `<tr>
       <td class="pos-${i + 1 <= 3 ? i + 1 : ""}">${i + 1}</td>
@@ -360,16 +571,47 @@ function renderStandings() {
     </tr>`
     )
     .join("");
+  renderSeasonRaceStats(season);
+}
+
+function renderSeasonRaceStats(season) {
+  const container = document.getElementById("seasonRaceStats");
+  const rounds = (season?.schedule || []).slice().sort((a, b) => a.round - b.round);
+  if (!rounds.length) {
+    container.innerHTML = `<p class="muted">No rounds have been added to this season yet.</p>`;
+    return;
+  }
+  container.innerHTML = rounds.map((round) => {
+    const rows = (season.results?.[round.id] || []).slice().sort((a, b) => a.position - b.position);
+    const body = rows.length
+    ? `<div class="table-wrap"><table class="data-table">
+        <thead><tr><th>Pos</th><th>Driver</th><th>Pts</th><th>Inc</th></tr></thead>
+        <tbody>${rows.map((entry) => `<tr>
+          <td class="pos-${entry.position <= 3 ? entry.position : ""}">${entry.position}</td>
+          <td>${escapeHtml(entry.name)}</td>
+          <td>${entry.points != null ? entry.points : "–"}</td>
+          <td>${entry.incidents != null ? entry.incidents : "–"}</td>
+        </tr>`).join("")}</tbody>
+      </table></div>`
+    : `<p class="muted">No results uploaded yet.</p>`;
+    return `<details class="season-race-detail">
+    <summary>R${round.round} · ${escapeHtml(round.track)} · ${rows.length ? `${rows.length} drivers` : "No results"}</summary>
+    <p class="muted small">${formatDate(round.date)} · ${escapeHtml(round.config || "")}</p>
+    ${body}
+    </details>`;
+  }).join("");
 }
 
 let selectedRoundId = null;
 
 function renderResults() {
   const list = document.getElementById("roundList");
-  const rounds = data.schedule.slice().sort((a, b) => a.round - b.round);
+  const season = getSeasonById(selectedSeasonId);
+  const rounds = (season?.schedule || []).slice().sort((a, b) => a.round - b.round);
+  document.getElementById("resultsSeasonHeading").textContent = `${season?.label || "Season"} · Rounds`;
   list.innerHTML = rounds
     .map((s) => {
-      const has = !!(data.results && data.results[s.id]?.length);
+      const has = !!(season.results && season.results[s.id]?.length);
       return `<li><button type="button" data-rid="${s.id}" class="${selectedRoundId === s.id ? "active" : ""}">
         R${s.round} · ${escapeHtml(s.track)} ${has ? "✓" : ""}</button></li>`;
     })
@@ -381,25 +623,28 @@ function renderResults() {
     });
   });
   if (!selectedRoundId && rounds.length) {
-    selectedRoundId = (rounds.find((r) => data.results?.[r.id]?.length) || rounds[0]).id;
+    selectedRoundId = (rounds.find((r) => season.results?.[r.id]?.length) || rounds[0]).id;
+  } else if (selectedRoundId && !rounds.some((round) => round.id === selectedRoundId)) {
+    selectedRoundId = rounds.length ? rounds[0].id : null;
   }
-  renderResultDetail();
+  renderResultDetail(season);
 }
 
-function renderResultDetail() {
+function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const el = document.getElementById("resultDetail");
-  const s = data.schedule.find((x) => x.id === selectedRoundId);
+  const s = season?.schedule.find((x) => x.id === selectedRoundId);
   if (!s) {
     el.innerHTML = `<p class="muted">Select a race.</p>`;
     return;
   }
-  const rows = data.results?.[s.id] || [];
+  const rows = season.results?.[s.id] || [];
   if (!rows.length) {
     el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
       <p class="muted">${formatDate(s.date)} · ${escapeHtml(s.config || "")}</p>
       <p class="muted" style="margin-top:1rem">No results uploaded yet.</p>`;
     return;
   }
+
   el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
     <p class="muted">${formatDate(s.date)} · ${escapeHtml(s.config || "")}</p>
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table">
@@ -416,6 +661,21 @@ function renderResultDetail() {
         </tr>`
         )
         .join("")}</tbody></table></div>`;
+}
+
+function renderSeasonSelector() {
+  const selector = document.getElementById("standingsSeasonSelect");
+  if (!selector) return;
+  const seasons = (data.seasons || []).slice().sort((a, b) => {
+    const timeA = a.createdAt?.toMillis?.() || Number(a.createdAt) || 0;
+    const timeB = b.createdAt?.toMillis?.() || Number(b.createdAt) || 0;
+    return timeB - timeA;
+  });
+  selector.innerHTML = seasons
+    .map((season) => `<option value="${escapeHtml(season.id)}">${escapeHtml(season.label)}</option>`)
+    .join("");
+  if (!seasons.some((season) => season.id === selectedSeasonId)) selectedSeasonId = data.activeSeasonId;
+  selector.value = selectedSeasonId || "";
 }
 
 function renderDrivers() {
@@ -456,6 +716,46 @@ function renderHub() {
     .join("");
 }
 
+function renderDailyMessage() {
+  const card = document.getElementById("dailyMessageCard");
+  const message = data.dailyMessage;
+  if (!message?.text) {
+    card.classList.add("hidden");
+    card.innerHTML = "";
+    return;
+  }
+  card.classList.remove("hidden");
+  if (!message.isPoll) {
+    card.innerHTML = `<div class="daily-message-heading">Daily message</div>
+      <p class="daily-message-text">${escapeHtml(message.text)}</p>`;
+    return;
+  }
+  const votes = (data.dailyVotes || []).filter((vote) => vote.pollId === message.id);
+  const voterId = getVoterId();
+  const voted = votes.some((vote) => vote.voterId === voterId) ||
+    localStorage.getItem(`broski_poll_voted_${message.id}`) === "1";
+  const total = votes.length;
+  card.innerHTML = `<div class="daily-message-heading">Daily poll</div>
+    <p class="daily-message-text">${escapeHtml(message.text)}</p>
+    <div class="daily-poll-options">${(message.options || []).map((option, index) => {
+      const count = votes.filter((vote) => vote.optionIndex === index).length;
+      const percent = total ? Math.round((count / total) * 100) : 0;
+      return `<button type="button" class="daily-poll-option" data-option-index="${index}" ${voted ? "disabled" : ""}>
+        <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
+      </button>`;
+    }).join("")}</div>
+    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting!" : ""}</p>`;
+  card.querySelectorAll(".daily-poll-option").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await castDailyPollVote(Number(button.dataset.optionIndex));
+      } catch (error) {
+        alert(`Could not save your vote: ${error.message}`);
+      }
+    });
+  });
+}
+
 function renderAdmin() {
   const login = document.getElementById("adminLogin");
   const panel = document.getElementById("adminPanel");
@@ -493,16 +793,26 @@ function fillAdminForms() {
     .sort((a, b) => a.round - b.round)
     .map((s) => `<option value="${s.id}">R${s.round} · ${escapeHtml(s.track)} (${s.status})</option>`)
     .join("");
-  document.getElementById("uploadRound").innerHTML = opts;
-  document.getElementById("editRoundSelect").innerHTML = opts;
+  const emptyOption = `<option value="">No rounds in this season</option>`;
+  document.getElementById("uploadRound").innerHTML = opts || emptyOption;
+  document.getElementById("editRoundSelect").innerHTML = opts || emptyOption;
   document.getElementById("pointsScale").value = (data.pointsScale || []).join(",");
   document.getElementById("drops").value = data.drops ?? 1;
   document.getElementById("leagueName").value = data.leagueName || "";
   document.getElementById("seasonLabel").value = data.seasonLabel || "";
+  document.getElementById("dailyMessageText").value = data.dailyMessage?.text || "";
+  document.getElementById("dailyMessageIsPoll").checked = Boolean(data.dailyMessage?.isPoll);
+  document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
+  document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !data.dailyMessage?.isPoll);
   const editSel = document.getElementById("editRoundSelect");
   const loadEdit = () => {
     const s = data.schedule.find((x) => x.id === editSel.value);
-    if (!s) return;
+    if (!s) {
+      document.getElementById("editTrack").value = "";
+      document.getElementById("editConfig").value = "";
+      document.getElementById("editDate").value = "";
+      return;
+    }
     document.getElementById("editTrack").value = s.track || "";
     document.getElementById("editConfig").value = s.config || "";
     document.getElementById("editDate").value = s.date || "";
@@ -582,11 +892,23 @@ function refreshAll() {
   renderHome();
   renderPodiumAndHomeStandings();
   renderSchedule();
+  renderSeasonSelector();
   renderStandings();
   renderResults();
   renderDrivers();
   renderHub();
 }
+
+document.getElementById("standingsSeasonSelect").addEventListener("change", (event) => {
+  selectedSeasonId = event.target.value;
+  selectedRoundId = null;
+  renderStandings();
+  renderResults();
+});
+
+document.getElementById("dailyMessageIsPoll").addEventListener("change", (event) => {
+  document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !event.target.checked);
+});
 
 document.querySelectorAll(".nav-link").forEach((a) => {
   a.addEventListener("click", (e) => {
@@ -663,16 +985,30 @@ document.getElementById("resetDataBtn").addEventListener("click", async () => {
     for (const [rid, entries] of Object.entries(defaultData.results)) {
       await setDoc(doc(db, "results", rid), { entries });
     }
+    const seasonsSnap = await getDocs(collection(db, "seasons"));
+    for (const seasonDoc of seasonsSnap.docs) await deleteDoc(seasonDoc.ref);
+    await setDoc(doc(db, "seasons", defaultData.activeSeasonId), {
+      id: defaultData.activeSeasonId,
+      label: defaultData.seasonLabel,
+      schedule: structuredClone(defaultData.schedule),
+      results: structuredClone(defaultData.results),
+      pointsScale: structuredClone(defaultData.pointsScale),
+      drops: defaultData.drops,
+      createdAt: serverTimestamp()
+    });
     await setDoc(doc(db, "league", "settings"), {
       leagueName: defaultData.leagueName,
       seasonLabel: defaultData.seasonLabel,
       pointsScale: defaultData.pointsScale,
-      drops: defaultData.drops
+      drops: defaultData.drops,
+      activeSeasonId: defaultData.activeSeasonId
     });
+    await deleteDoc(doc(db, "dailyMessages", "current"));
     await loadFromFirestore();
     alert("Firestore demo data restored.");
   } else {
     data = structuredClone(defaultData);
+    ensureSeasonModel();
     saveLocal();
     refreshAll();
     alert("Local demo data restored.");
@@ -739,6 +1075,56 @@ document.getElementById("saveScheduleBtn").addEventListener("click", async () =>
   alert("Schedule updated.");
 });
 
+document.getElementById("addRoundBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const track = document.getElementById("newRoundTrack").value.trim();
+  const date = document.getElementById("newRoundDate").value;
+  if (!track) return alert("Enter a track name.");
+  const round = Math.max(0, ...data.schedule.map((item) => Number(item.round) || 0)) + 1;
+  const item = {
+    id: `${data.activeSeasonId}-r${round}`,
+    round,
+    date,
+    track,
+    config: document.getElementById("newRoundConfig").value.trim(),
+    status: "upcoming"
+  };
+  if (data.schedule.some((existing) => existing.id === item.id)) item.id += `-${Date.now()}`;
+  data.schedule.push(item);
+  await saveScheduleItem(item);
+  document.getElementById("newRoundTrack").value = "";
+  document.getElementById("newRoundConfig").value = "";
+  document.getElementById("newRoundDate").value = "";
+  refreshAll();
+  fillAdminForms();
+  alert(`Round ${round} added.`);
+});
+
+document.getElementById("createSeasonBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const label = document.getElementById("newSeasonLabel").value.trim();
+  if (!label) return alert("Enter a season label.");
+  syncActiveSeason();
+  const season = {
+    id: createSeasonId(label),
+    label,
+    schedule: [],
+    results: {},
+    pointsScale: structuredClone(data.pointsScale || defaultData.pointsScale),
+    drops: Number(data.drops) || 0,
+    createdAt: Date.now()
+  };
+  data.seasons.push(season);
+  activateSeason(season);
+  selectedRoundId = null;
+  if (useFirebase) await setDoc(doc(db, "seasons", season.id), season);
+  await saveSettings();
+  document.getElementById("newSeasonLabel").value = "";
+  refreshAll();
+  fillAdminForms();
+  alert(`${label} created and activated.`);
+});
+
 document.getElementById("savePointsBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
   const scale = document
@@ -762,6 +1148,40 @@ document.getElementById("saveLeagueBtn").addEventListener("click", async () => {
   if (!useFirebase) saveLocal();
   refreshAll();
   alert("League info saved.");
+});
+
+document.getElementById("saveDailyMessageBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const text = document.getElementById("dailyMessageText").value.trim();
+  const isPoll = document.getElementById("dailyMessageIsPoll").checked;
+  if (!text) return alert("Enter a daily message.");
+  const options = isPoll
+    ? document.getElementById("dailyPollOptions").value.split("\n").map((option) => option.trim()).filter(Boolean)
+    : [];
+  if (isPoll && (options.length < 2 || options.length > 10)) {
+    return alert("A poll needs between 2 and 10 options.");
+  }
+  const message = {
+    id: `daily-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    text,
+    isPoll,
+    options,
+    createdAt: Date.now()
+  };
+  await saveDailyMessage(message);
+  alert("Daily message published.");
+});
+
+document.getElementById("clearDailyMessageBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  if (!data.dailyMessage) return;
+  if (!confirm("Clear the current daily message and poll?")) return;
+  await clearDailyMessage();
+  document.getElementById("dailyMessageText").value = "";
+  document.getElementById("dailyPollOptions").value = "";
+  document.getElementById("dailyMessageIsPoll").checked = false;
+  document.getElementById("dailyPollOptionsRow").classList.add("hidden");
+  alert("Daily message cleared.");
 });
 
 document.getElementById("exportDataBtn").addEventListener("click", () => {
@@ -794,10 +1214,32 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
       data.seasonLabel = imported.seasonLabel || data.seasonLabel;
       data.pointsScale = imported.pointsScale || data.pointsScale;
       data.drops = imported.drops ?? data.drops;
+      data.schedule = imported.schedule;
+      data.results = imported.results || {};
+      const seasonsSnap = await getDocs(collection(db, "seasons"));
+      for (const seasonDoc of seasonsSnap.docs) await deleteDoc(seasonDoc.ref);
+      data.seasons = Array.isArray(imported.seasons) && imported.seasons.length
+        ? imported.seasons
+        : [seasonSnapshot(imported.activeSeasonId || data.activeSeasonId || "season-current", data.seasonLabel)];
+      data.activeSeasonId = imported.activeSeasonId || data.seasons[0].id;
+      for (const season of data.seasons) {
+        const { id, ...rest } = season;
+        await setDoc(doc(db, "seasons", id), rest);
+      }
+      const activeSeason = getSeasonById(data.activeSeasonId);
+      if (activeSeason) activateSeason(activeSeason);
+      if (imported.dailyMessage) {
+        data.dailyMessage = imported.dailyMessage;
+        await setDoc(doc(db, "dailyMessages", "current"), imported.dailyMessage);
+      } else {
+        data.dailyMessage = null;
+        await deleteDoc(doc(db, "dailyMessages", "current"));
+      }
       await saveSettings();
       await loadFromFirestore();
     } else {
       data = { ...data, ...imported };
+      ensureSeasonModel();
       saveLocal();
       refreshAll();
     }
@@ -833,8 +1275,17 @@ window.addEventListener("hashchange", () => {
 });
 
 initFirebase().then(() => {
+  refreshAll();
   const initial = location.hash.replace("#", "") || "home";
   if (document.getElementById(initial)) showSection(initial);
   else showSection("home");
   if (useFirebase) setStatusBanner("Connected to Firebase · live shared data");
 });
+
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./service-worker.js").catch((error) => {
+      console.error("Service worker registration failed", error);
+    });
+  });
+}

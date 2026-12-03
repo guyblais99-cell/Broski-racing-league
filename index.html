@@ -4,6 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Broski Racing League</title>
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Broski Racing" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -39,7 +45,7 @@
     <section id="home" class="section active">
       <div class="hero">
         <div class="hero-content">
-          <p class="eyebrow">Season 2025–26 · Road</p>
+          <p class="eyebrow" id="seasonEyebrow">Season 2025–26 · Road</p>
           <h1>Clean racing.<br />Hard competition.<br />Good people.</h1>
           <p class="hero-lead">Broski Racing League is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required.</p>
           <div class="hero-actions">
@@ -54,6 +60,8 @@
           </div>
         </div>
       </div>
+
+      <div id="dailyMessageCard" class="card daily-message-card hidden"></div>
 
       <div class="stats-row" id="quickStats">
         <!-- filled by JS -->
@@ -158,9 +166,13 @@
     <section id="standings" class="section">
       <div class="section-head">
         <h1>Championship Standings</h1>
-        <p class="muted">Points after all uploaded race results. Drop rules can be adjusted in admin.</p>
+        <p class="muted" id="standingsSeasonDescription">Points after all uploaded race results. Drop rules can be adjusted in admin.</p>
       </div>
       <div class="card">
+        <div class="form-row season-picker">
+          <label for="standingsSeasonSelect">Season</label>
+          <select id="standingsSeasonSelect"></select>
+        </div>
         <div class="table-wrap">
           <table class="data-table standings-table" id="standingsTable">
             <thead>
@@ -178,6 +190,10 @@
           </table>
         </div>
       </div>
+      <div class="card season-race-stats-card">
+        <h2>Race-by-race stats</h2>
+        <div id="seasonRaceStats"></div>
+      </div>
     </section>
 
     <!-- RESULTS -->
@@ -188,7 +204,7 @@
       </div>
       <div class="results-layout">
         <div class="card results-list-card">
-          <h3>Rounds</h3>
+          <h3 id="resultsSeasonHeading">Rounds</h3>
           <ul class="round-list" id="roundList"></ul>
         </div>
         <div class="card results-detail-card">
@@ -326,6 +342,23 @@
           </div>
 
           <div class="card">
+            <h3>Add schedule round</h3>
+            <div class="form-row">
+              <label>Track</label>
+              <input type="text" id="newRoundTrack" maxlength="100" />
+            </div>
+            <div class="form-row">
+              <label>Config</label>
+              <input type="text" id="newRoundConfig" maxlength="100" />
+            </div>
+            <div class="form-row">
+              <label>Date (YYYY-MM-DD)</label>
+              <input type="date" id="newRoundDate" />
+            </div>
+            <button type="button" class="btn primary" id="addRoundBtn">Add round</button>
+          </div>
+
+          <div class="card">
             <h3>Points system</h3>
             <p class="muted small">Comma-separated points for P1, P2, P3… (extra places get 0).</p>
             <div class="form-row">
@@ -350,6 +383,35 @@
               <input type="text" id="seasonLabel" />
             </div>
             <button type="button" class="btn primary" id="saveLeagueBtn">Save league info</button>
+          </div>
+
+          <div class="card">
+            <h3>Create a season</h3>
+            <p class="muted small">A new season starts with an empty schedule and results. Add its rounds below.</p>
+            <div class="form-row">
+              <label for="newSeasonLabel">Season label</label>
+              <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" required />
+            </div>
+            <button type="button" class="btn primary" id="createSeasonBtn">Create and activate season</button>
+          </div>
+
+          <div class="card">
+            <h3>Daily message</h3>
+            <div class="form-row">
+              <label for="dailyMessageText">Message</label>
+              <textarea id="dailyMessageText" rows="3" maxlength="500" placeholder="Share a daily update with the league"></textarea>
+            </div>
+            <div class="form-row">
+              <label class="checkbox-label"><input type="checkbox" id="dailyMessageIsPoll" /> Make this a poll</label>
+            </div>
+            <div class="form-row hidden" id="dailyPollOptionsRow">
+              <label for="dailyPollOptions">Poll options (one per line, up to 10)</label>
+              <textarea id="dailyPollOptions" rows="4" maxlength="500" placeholder="Option one&#10;Option two"></textarea>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn primary" id="saveDailyMessageBtn">Publish daily message</button>
+              <button type="button" class="btn ghost" id="clearDailyMessageBtn">Clear daily message</button>
+            </div>
           </div>
 
           <div class="card full-width">

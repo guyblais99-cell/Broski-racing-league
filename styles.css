@@ -197,6 +197,96 @@ main {
   box-shadow: var(--shadow);
 }
 
+.daily-message-card {
+  margin-bottom: 1.5rem;
+  border-color: rgba(255, 138, 61, 0.45);
+  background: linear-gradient(145deg, rgba(255, 138, 61, 0.08), var(--bg-card) 55%);
+}
+
+.daily-message-heading {
+  color: var(--accent-2);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.daily-message-text {
+  margin: 0.45rem 0 0;
+  white-space: pre-wrap;
+}
+
+.daily-poll-options {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.daily-poll-option {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.daily-poll-option:hover:not(:disabled) {
+  border-color: var(--accent-2);
+}
+
+.daily-poll-option:disabled {
+  cursor: default;
+}
+
+.daily-poll-option strong {
+  white-space: nowrap;
+}
+
+.daily-poll-total {
+  margin: 0.5rem 0 0;
+}
+
+.season-picker {
+  max-width: 320px;
+}
+
+.season-race-stats-card {
+  margin-top: 1rem;
+}
+
+.season-race-detail {
+  border-top: 1px solid var(--border);
+  padding: 0.8rem 0;
+}
+
+.season-race-detail summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.season-race-detail > p {
+  margin: 0.45rem 0;
+}
+
+.checkbox-label {
+  display: flex !important;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--text) !important;
+  cursor: pointer;
+}
+
+.checkbox-label input {
+  accent-color: var(--accent);
+}
+
 .next-race-label {
   font-size: 0.75rem;
   text-transform: uppercase;

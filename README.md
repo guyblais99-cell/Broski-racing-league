@@ -31,23 +31,29 @@ Free Spark limits are plenty for a small league.
 
 ### 2. Web app config
 
-1. Project settings (gear) → **Your apps** → Add web app (`</>`)
-2. Copy the `firebaseConfig` object
-3. Paste into `firebase-config.js` and set:
+1. Project settings (gear) → **General** → **Your apps**. If no web app is listed, choose **Add app** → Web (`</>`).
+2. Register a web app nickname, then select the **Config** option under Firebase SDK setup.
+3. Copy the `firebaseConfig` object into `firebase-config.js` and set:
 
 ```js
 export const FIREBASE_ENABLED = true;
 ```
 
+Only use the web app config shown there. Do not copy a service-account key or Admin SDK credentials into this static site.
+
 ### 3. Security rules
 
 1. Firestore → **Rules**
-2. Paste the contents of `firestore.rules` from this repo
+2. Apply the rules in `firestore.rules`
 3. **Publish**
+
+Firestore rules apply to the whole project. If you reuse a Firebase project for another app, merge these rules with the existing rules instead of replacing them. This league currently uses the top-level collections `league`, `schedule`, `results`, `seasons`, `messages`, `dailyMessages`, and `dailyPollVotes`; check that those paths do not collide with existing data.
 
 Rules summary:
 
 - Everyone can **read** schedule, results, settings, messages
+- Everyone can **read** seasons and daily messages; signed-in admins manage them
+- Anyone can cast an immutable poll vote; the browser limits each visitor to one vote per poll
 - Only **signed-in admin** can change schedule / results / settings
 - Anyone can **post** to Comm Hub (length-limited)
 
@@ -80,6 +86,15 @@ firebase init hosting   # public directory = .
 firebase deploy
 ```
 
+## Install as a PWA
+
+The site includes a web app manifest, app icons, and a service worker for caching the app shell. Deploy it over HTTPS (Vercel and Firebase Hosting provide HTTPS); opening `index.html` directly as a file will not enable installation.
+
+- **Android:** open the HTTPS site in Chrome and choose **Install app** (or **Add to Home screen**) from the browser menu.
+- **iPhone/iPad:** open the HTTPS site in Safari, tap **Share**, then **Add to Home Screen**.
+
+The cached app shell can open without a connection; Firebase data still requires internet access. When Firebase cannot connect, the app falls back to this browser's local data.
+
 ---
 
 ## Features
@@ -88,9 +103,11 @@ firebase deploy
 - Schedule — season calendar
 - Standings — points + drops
 - Results — per-round tables from uploads
+- Season history — standings and race-by-race results for past seasons
+- Daily message — admin announcements with optional one-vote-per-browser polls
 - Drivers — roster from results
 - Comm Hub — shared message board
-- Admin — JSON results upload, schedule edit, points, export/import
+- Admin — JSON results upload, schedule edits/additions, season creation, points, daily messages/polls, export/import
 
 ### Results JSON upload
 
