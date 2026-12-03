@@ -239,6 +239,17 @@ main {
   justify-content: center;
 }
 
+.home-next-race {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.home-schedule-link {
+  align-self: flex-start;
+}
+
 .daily-message-card {
   margin-bottom: 1.5rem;
   border-color: rgba(255, 138, 61, 0.45);
