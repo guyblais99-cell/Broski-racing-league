@@ -1,4 +1,4 @@
-import { firebaseConfig, FIREBASE_ENABLED } from "./firebase-config.js";
+import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./firebase-config.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
@@ -76,6 +76,8 @@ let unsubMessages = null;
 let unsubDailyMessage = null;
 let unsubDailyVotes = null;
 let selectedSeasonId = null;
+let firebaseLoadComplete = false;
+let firebaseSeedPromise = null;
 
 function seasonSnapshot(id, label) {
   return {
@@ -142,6 +144,10 @@ function getSeasonById(id) {
   return data.seasons.find((season) => season.id === id) || data.seasons.find((season) => season.id === data.activeSeasonId);
 }
 
+function isFirebaseAdmin(user = adminUser) {
+  return user?.email?.toLowerCase() === FIREBASE_ADMIN_EMAIL.toLowerCase();
+}
+
 async function initFirebase() {
   if (!FIREBASE_ENABLED || !firebaseConfig.apiKey || firebaseConfig.apiKey === "YOUR_API_KEY") {
     console.info("Firebase disabled — local mode. Edit firebase-config.js to enable.");
@@ -180,8 +186,21 @@ async function initFirebase() {
     onAuthStateChanged(auth, (user) => {
       adminUser = user;
       renderAdmin();
+      if (user && !isFirebaseAdmin(user)) {
+        const error = document.getElementById("loginError");
+        error.textContent = `Only ${FIREBASE_ADMIN_EMAIL} can access Broski admin.`;
+        error.classList.remove("hidden");
+      }
+      if (isFirebaseAdmin(user) && firebaseLoadComplete) {
+        ensureFirestoreSeeded().catch((error) => {
+          console.error("Firebase setup failed", error);
+          setStatusBanner("Firebase setup failed — check Firestore rules.");
+        });
+      }
     });
     await loadFromFirestore();
+    firebaseLoadComplete = true;
+    if (adminUser) await ensureFirestoreSeeded();
     listenMessages();
     listenDailyMessage();
   } catch (err) {
@@ -226,9 +245,14 @@ function saveLocal() {
 async function loadFromFirestore() {
   const settingsRef = doc(db, "league", "settings");
   const settingsSnap = await getDoc(settingsRef);
-  if (!settingsSnap.exists()) await seedFirestore();
+  if (!settingsSnap.exists()) {
+    data = structuredClone(defaultData);
+    ensureSeasonModel();
+    refreshAll();
+    return;
+  }
 
-  const settings = (await getDoc(settingsRef)).data() || {};
+  const settings = settingsSnap.data() || {};
   data.leagueName = settings.leagueName || defaultData.leagueName;
   data.seasonLabel = settings.seasonLabel || defaultData.seasonLabel;
   data.pointsScale = settings.pointsScale || defaultData.pointsScale;
@@ -289,6 +313,24 @@ async function seedFirestore() {
   });
   for (const m of defaultData.messages) {
     await addDoc(collection(db, "messages"), { name: m.name, text: m.text, ts: m.ts });
+  }
+}
+
+async function ensureFirestoreSeeded() {
+  if (!isFirebaseAdmin()) return;
+  if (!firebaseSeedPromise) {
+    firebaseSeedPromise = (async () => {
+      const settingsSnap = await getDoc(doc(db, "league", "settings"));
+      if (!settingsSnap.exists()) {
+        await seedFirestore();
+        await loadFromFirestore();
+      }
+    })();
+  }
+  try {
+    await firebaseSeedPromise;
+  } finally {
+    firebaseSeedPromise = null;
   }
 }
 
@@ -761,10 +803,10 @@ function renderAdmin() {
   const panel = document.getElementById("adminPanel");
   const mode = document.getElementById("adminModeHint");
   if (useFirebase) {
-    mode.textContent = "Firebase Auth — use the admin email/password from Firebase Console → Authentication.";
+    mode.textContent = `Firebase Auth — sign in as ${FIREBASE_ADMIN_EMAIL}.`;
     document.getElementById("loginEmailRow").classList.remove("hidden");
     document.getElementById("adminEmail").required = true;
-    if (adminUser) {
+    if (isFirebaseAdmin()) {
       login.classList.add("hidden");
       panel.classList.remove("hidden");
       fillAdminForms();
@@ -937,6 +979,14 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
     const email = document.getElementById("adminEmail").value.trim();
     try {
       await signInWithEmailAndPassword(auth, email, password);
+      if (!isFirebaseAdmin(auth.currentUser)) {
+        await signOut(auth);
+        err.textContent = `Only ${FIREBASE_ADMIN_EMAIL} can access Broski admin.`;
+        err.classList.remove("hidden");
+        document.getElementById("adminPassword").value = "";
+        return;
+      }
+      await ensureFirestoreSeeded();
       document.getElementById("adminPassword").value = "";
     } catch (ex) {
       err.textContent = ex.message || "Login failed";

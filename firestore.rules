@@ -1,26 +1,30 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Public read — everyone can see schedule, results, messages, settings
+    function isBroskiAdmin() {
+      return request.auth != null && request.auth.token.email == 'broski@gmail.com';
+    }
+
+    // Public read; only the designated Broski admin can modify league data.
     match /league/{doc} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isBroskiAdmin();
     }
     match /schedule/{doc} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isBroskiAdmin();
     }
     match /results/{doc} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isBroskiAdmin();
     }
     match /seasons/{doc} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isBroskiAdmin();
     }
     match /dailyMessages/{doc} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isBroskiAdmin();
     }
     match /dailyPollVotes/{voteId} {
       allow read: if true;
@@ -48,7 +52,7 @@ service cloud.firestore {
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 500;
-      allow update, delete: if request.auth != null;
+      allow update, delete: if isBroskiAdmin();
     }
   }
 }

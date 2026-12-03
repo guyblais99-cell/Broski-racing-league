@@ -12,5 +12,7 @@ export const firebaseConfig = {
   appId: "1:1039061307164:web:060356cd7bb14bdd91f4d9"
 };
 
-// Set to true after you paste real config above
+export const FIREBASE_ADMIN_EMAIL = "broski@gmail.com";
+
+// Enable after the Firestore admin access rules are configured.
 export const FIREBASE_ENABLED = true;
