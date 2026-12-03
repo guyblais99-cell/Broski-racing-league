@@ -763,7 +763,10 @@ function formatRaceDateTime(race) {
   });
 }
 
-function showSection(id) {
+function showSection(id, addHistoryEntry = false) {
+  if (addHistoryEntry && location.hash !== `#${id}`) {
+    history.pushState({ section: id }, "", `#${id}`);
+  }
   document.querySelectorAll(".section").forEach((s) => s.classList.toggle("active", s.id === id));
   document.querySelectorAll(".nav-link").forEach((a) => a.classList.toggle("active", a.dataset.section === id));
   document.getElementById("mainNav").classList.remove("open");
@@ -1473,6 +1476,7 @@ function renderAdminProtests() {
       <div class="protest-item-head"><strong>${escapeHtml(protest.name)}</strong><span>${new Date(protest.createdAt).toLocaleString()}</span></div>
       <p class="muted small">${escapeHtml(protest.seasonLabel)} · R${escapeHtml(protest.round)} · ${escapeHtml(protest.track)} · Involved: ${escapeHtml(protest.driver)}</p>
       <p>${escapeHtml(protest.details)}</p>
+      ${protest.replayTimestamp ? `<p class="muted small">Replay timestamp: ${escapeHtml(protest.replayTimestamp)}</p>` : ""}
       ${protest.evidence ? `<a href="${escapeHtml(protest.evidence)}" target="_blank" rel="noopener noreferrer">Open evidence</a>` : ""}
     </article>`
   ).join("") : `<p class="muted small">No protests submitted.</p>`;
@@ -1875,6 +1879,7 @@ document.getElementById("protestForm").addEventListener("submit", async (event) 
     track: round.track,
     driver: document.getElementById("protestDriver").value.trim(),
     details: document.getElementById("protestDetails").value.trim(),
+    replayTimestamp: document.getElementById("protestReplayTimestamp").value.trim(),
     evidence: document.getElementById("protestEvidence").value.trim(),
     createdAt: Date.now()
   };
@@ -1911,7 +1916,7 @@ document.getElementById("dailyMessageIsPoll").addEventListener("change", (event)
 document.querySelectorAll(".nav-link").forEach((a) => {
   a.addEventListener("click", (e) => {
     e.preventDefault();
-    showSection(a.dataset.section);
+    showSection(a.dataset.section, true);
   });
 });
 document.querySelectorAll("[data-section]").forEach((el) => {
@@ -1919,7 +1924,7 @@ document.querySelectorAll("[data-section]").forEach((el) => {
   el.addEventListener("click", (e) => {
     e.preventDefault();
     const id = el.getAttribute("data-section");
-    if (id) showSection(id);
+    if (id) showSection(id, true);
   });
 });
 document.getElementById("mobileToggle").addEventListener("click", () => {
@@ -2477,10 +2482,13 @@ document.getElementById("refreshHub").addEventListener("click", async () => {
   }
 });
 
-window.addEventListener("hashchange", () => {
+function showSectionFromLocation() {
   const id = location.hash.replace("#", "") || "home";
   if (document.getElementById(id)) showSection(id);
-});
+}
+
+window.addEventListener("hashchange", showSectionFromLocation);
+window.addEventListener("popstate", showSectionFromLocation);
 
 document.getElementById("hubComposeDetails").open =
   !window.matchMedia("(max-width: 760px)").matches;
@@ -2488,8 +2496,11 @@ document.getElementById("hubComposeDetails").open =
 initFirebase().then(() => {
   refreshAll();
   const initial = location.hash.replace("#", "") || "home";
-  if (document.getElementById(initial)) showSection(initial);
-  else showSection("home");
+  const initialSection = document.getElementById(initial) ? initial : "home";
+  showSection(initialSection);
+  if (location.hash !== `#${initialSection}`) {
+    history.replaceState({ section: initialSection }, "", `#${initialSection}`);
+  }
 });
 
 if ("serviceWorker" in navigator && window.isSecureContext) {

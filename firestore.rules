@@ -61,7 +61,7 @@ service cloud.firestore {
     match /protests/{doc} {
       allow read: if isBroskiAdmin();
       allow create: if request.resource.data.keys().hasOnly([
-          'name', 'seasonLabel', 'round', 'track', 'driver', 'details', 'evidence', 'createdAt'
+          'name', 'seasonLabel', 'round', 'track', 'driver', 'details', 'replayTimestamp', 'evidence', 'createdAt'
         ])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
@@ -78,6 +78,9 @@ service cloud.firestore {
         && request.resource.data.details is string
         && request.resource.data.details.size() > 0
         && request.resource.data.details.size() <= 1200
+        && (!('replayTimestamp' in request.resource.data)
+          || (request.resource.data.replayTimestamp is string
+            && request.resource.data.replayTimestamp.size() <= 32))
         && request.resource.data.evidence is string
         && request.resource.data.evidence.size() <= 500
         && (request.resource.data.evidence == ''
