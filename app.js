@@ -80,13 +80,18 @@ let firebaseLoadComplete = false;
 let firebaseSeedPromise = null;
 
 function seasonSnapshot(id, label) {
+  const schedule = structuredClone(data.schedule || []);
+  const firstRound = schedule.slice().sort((a, b) => a.round - b.round)[0];
   return {
     id,
     label,
-    schedule: structuredClone(data.schedule || []),
+    schedule,
     results: structuredClone(data.results || {}),
     pointsScale: structuredClone(data.pointsScale || defaultData.pointsScale),
     drops: Number(data.drops) || 0,
+    firstRaceDate: data.firstRaceDate || firstRound?.date || "",
+    raceTime: data.raceTime || "",
+    timeZone: data.timeZone || getLocalTimeZone(),
     createdAt: Date.now()
   };
 }
@@ -99,6 +104,9 @@ function syncActiveSeason() {
   season.results = structuredClone(data.results || {});
   season.pointsScale = structuredClone(data.pointsScale || defaultData.pointsScale);
   season.drops = Number(data.drops) || 0;
+  season.firstRaceDate = data.firstRaceDate || "";
+  season.raceTime = data.raceTime || "";
+  season.timeZone = data.timeZone || getLocalTimeZone();
 }
 
 function activateSeason(season) {
@@ -108,6 +116,9 @@ function activateSeason(season) {
   data.results = structuredClone(season.results || {});
   data.pointsScale = structuredClone(season.pointsScale || defaultData.pointsScale);
   data.drops = Number(season.drops) || 0;
+  data.firstRaceDate = season.firstRaceDate || season.schedule[0]?.date || "";
+  data.raceTime = season.raceTime || "";
+  data.timeZone = season.timeZone || getLocalTimeZone();
   selectedSeasonId = season.id;
 }
 
@@ -120,7 +131,10 @@ function ensureSeasonModel() {
     schedule: Array.isArray(season.schedule) ? season.schedule : [],
     results: season.results && typeof season.results === "object" ? season.results : {},
     pointsScale: Array.isArray(season.pointsScale) ? season.pointsScale : defaultData.pointsScale,
-    drops: Number(season.drops) || 0
+    drops: Number(season.drops) || 0,
+    firstRaceDate: season.firstRaceDate || season.schedule?.slice().sort((a, b) => a.round - b.round)[0]?.date || "",
+    raceTime: season.raceTime || "",
+    timeZone: season.timeZone || getLocalTimeZone()
   }));
   if (!data.seasons.length) {
     const id = data.activeSeasonId || "season-current";
@@ -549,6 +563,91 @@ function formatDate(iso) {
   });
 }
 
+function getLocalTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+}
+
+function getWeeklyRaceDate(firstRaceDate, round) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(firstRaceDate || "");
+  if (!match || !Number.isInteger(round) || round < 1) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const firstDate = new Date(Date.UTC(year, month - 1, day));
+  if (firstDate.getUTCMonth() !== month - 1 || firstDate.getUTCDate() !== day) return null;
+  const date = new Date(firstDate.getTime() + (round - 1) * 7 * 24 * 60 * 60 * 1000);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(date.getUTCDate()).padStart(2, "0")}`;
+}
+
+function getRaceStartAt(date, time, timeZone) {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date || "");
+  const timeMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(time || "");
+  if (!dateMatch || !timeMatch || !timeZone) return null;
+  const [year, month, day] = dateMatch.slice(1).map(Number);
+  const [hour, minute] = timeMatch.slice(1).map(Number);
+  const target = Date.UTC(year, month - 1, day, hour, minute);
+  const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+  if (
+    calendarCheck.getUTCFullYear() !== year ||
+    calendarCheck.getUTCMonth() !== month - 1 ||
+    calendarCheck.getUTCDate() !== day
+  ) return null;
+
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    });
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+  let timestamp = target;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(timestamp)).map((part) => [part.type, part.value]));
+    const represented = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second)
+    );
+    const adjustment = target - represented;
+    if (!adjustment) break;
+    timestamp += adjustment;
+  }
+  const resolved = Object.fromEntries(formatter.formatToParts(new Date(timestamp)).map((part) => [part.type, part.value]));
+  if (
+    Number(resolved.year) !== year ||
+    Number(resolved.month) !== month ||
+    Number(resolved.day) !== day ||
+    Number(resolved.hour) !== hour ||
+    Number(resolved.minute) !== minute
+  ) return null;
+  return new Date(timestamp).toISOString();
+}
+
+function formatRaceDateTime(race) {
+  if (!race.startAt) return formatDate(race.date);
+  const start = new Date(race.startAt);
+  if (Number.isNaN(start.getTime())) return formatDate(race.date);
+  return start.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short"
+  });
+}
+
 function showSection(id) {
   document.querySelectorAll(".section").forEach((s) => s.classList.toggle("active", s.id === id));
   document.querySelectorAll(".nav-link").forEach((a) => a.classList.toggle("active", a.dataset.section === id));
@@ -560,12 +659,12 @@ function showSection(id) {
 function renderHome() {
   const upcoming = data.schedule
     .filter((s) => s.status === "upcoming")
-    .sort((a, b) => a.date.localeCompare(b.date))[0];
+    .sort((a, b) => (a.startAt || a.date).localeCompare(b.startAt || b.date))[0];
   const card = document.getElementById("nextRaceCard");
   if (upcoming) {
     card.innerHTML = `<h3>R${upcoming.round} · ${escapeHtml(upcoming.track)}</h3>
       <div class="meta">${escapeHtml(upcoming.config || "")}</div>
-      <div class="meta">${formatDate(upcoming.date)}</div>
+      <div class="meta">${formatRaceDateTime(upcoming)}</div>
       <div style="margin-top:0.75rem"><span class="badge upcoming">Upcoming</span></div>`;
   } else {
     card.innerHTML = `<h3>Season complete</h3><div class="meta">No upcoming rounds</div>`;
@@ -592,7 +691,7 @@ function renderSchedule() {
     .sort((a, b) => a.round - b.round)
     .map(
       (s) => `<tr>
-      <td>R${s.round}</td><td>${formatDate(s.date)}</td><td>${escapeHtml(s.track)}</td>
+      <td>R${s.round}</td><td>${formatRaceDateTime(s)}</td><td>${escapeHtml(s.track)}</td>
       <td>${escapeHtml(s.config || "")}</td><td><span class="badge ${s.status}">${s.status}</span></td>
     </tr>`
     )
@@ -638,7 +737,7 @@ function renderSeasonRaceStats(season) {
     : `<p class="muted">No results uploaded yet.</p>`;
     return `<details class="season-race-detail">
     <summary>R${round.round} · ${escapeHtml(round.track)} · ${rows.length ? `${rows.length} drivers` : "No results"}</summary>
-    <p class="muted small">${formatDate(round.date)} · ${escapeHtml(round.config || "")}</p>
+    <p class="muted small">${formatRaceDateTime(round)} · ${escapeHtml(round.config || "")}</p>
     ${body}
     </details>`;
   }).join("");
@@ -682,13 +781,13 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const rows = season.results?.[s.id] || [];
   if (!rows.length) {
     el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
-      <p class="muted">${formatDate(s.date)} · ${escapeHtml(s.config || "")}</p>
+      <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(s.config || "")}</p>
       <p class="muted" style="margin-top:1rem">No results uploaded yet.</p>`;
     return;
   }
 
   el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
-    <p class="muted">${formatDate(s.date)} · ${escapeHtml(s.config || "")}</p>
+    <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(s.config || "")}</p>
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table">
       <thead><tr><th>Pos</th><th>Driver</th><th>Pts</th><th>Inc</th></tr></thead>
       <tbody>${rows
@@ -846,18 +945,20 @@ function fillAdminForms() {
   document.getElementById("dailyMessageIsPoll").checked = Boolean(data.dailyMessage?.isPoll);
   document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !data.dailyMessage?.isPoll);
+  document.getElementById("seasonFirstRaceDate").value = data.firstRaceDate || "";
+  document.getElementById("seasonRaceTime").value = data.raceTime || "";
+  document.getElementById("seasonTimezoneHint").textContent =
+    `Race time zone: ${data.timeZone || getLocalTimeZone()}. Visitors see this time in their own zone.`;
   const editSel = document.getElementById("editRoundSelect");
   const loadEdit = () => {
     const s = data.schedule.find((x) => x.id === editSel.value);
     if (!s) {
       document.getElementById("editTrack").value = "";
       document.getElementById("editConfig").value = "";
-      document.getElementById("editDate").value = "";
       return;
     }
     document.getElementById("editTrack").value = s.track || "";
     document.getElementById("editConfig").value = s.config || "";
-    document.getElementById("editDate").value = s.date || "";
     document.getElementById("editStatus").value = s.status || "upcoming";
   };
   editSel.onchange = loadEdit;
@@ -1109,6 +1210,43 @@ document.getElementById("processUpload").addEventListener("click", async () => {
   fillAdminForms();
 });
 
+document.getElementById("saveSeasonTimingBtn").addEventListener("click", async () => {
+  if (useFirebase && !isFirebaseAdmin()) return alert("Admin login required.");
+  const firstRaceDate = document.getElementById("seasonFirstRaceDate").value;
+  const raceTime = document.getElementById("seasonRaceTime").value;
+  const timeZone = getLocalTimeZone();
+  if (!firstRaceDate || !raceTime) return alert("Set the first race date and season start time.");
+  const updatedSchedule = [];
+  for (const race of data.schedule) {
+    const date = getWeeklyRaceDate(firstRaceDate, Number(race.round));
+    const startAt = date && getRaceStartAt(date, raceTime, timeZone);
+    if (!startAt) return alert(`Could not schedule round ${race.round}. Check the date, time, and daylight-saving transition.`);
+    updatedSchedule.push({ ...race, date, time: raceTime, timeZone, startAt });
+  }
+  const previousTiming = {
+    firstRaceDate: data.firstRaceDate,
+    raceTime: data.raceTime,
+    timeZone: data.timeZone,
+    schedule: data.schedule
+  };
+  data.firstRaceDate = firstRaceDate;
+  data.raceTime = raceTime;
+  data.timeZone = timeZone;
+  data.schedule = updatedSchedule;
+  try {
+    await saveSettings();
+  } catch (error) {
+    Object.assign(data, previousTiming);
+    syncActiveSeason();
+    fillAdminForms();
+    console.error("Could not save season timing", error);
+    return alert(`Could not save season timing: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  refreshAll();
+  fillAdminForms();
+  alert("Weekly season timing saved.");
+});
+
 document.getElementById("saveScheduleBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
   const id = document.getElementById("editRoundSelect").value;
@@ -1116,7 +1254,6 @@ document.getElementById("saveScheduleBtn").addEventListener("click", async () =>
   if (!s) return;
   s.track = document.getElementById("editTrack").value.trim();
   s.config = document.getElementById("editConfig").value.trim();
-  s.date = document.getElementById("editDate").value;
   s.status = document.getElementById("editStatus").value;
   await saveScheduleItem(s);
   if (!useFirebase) saveLocal();
@@ -1128,13 +1265,21 @@ document.getElementById("saveScheduleBtn").addEventListener("click", async () =>
 document.getElementById("addRoundBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
   const track = document.getElementById("newRoundTrack").value.trim();
-  const date = document.getElementById("newRoundDate").value;
   if (!track) return alert("Enter a track name.");
+  if (!data.firstRaceDate || !data.raceTime || !data.timeZone) {
+    return alert("Save the season’s weekly race timing first.");
+  }
   const round = Math.max(0, ...data.schedule.map((item) => Number(item.round) || 0)) + 1;
+  const date = getWeeklyRaceDate(data.firstRaceDate, round);
+  const startAt = date && getRaceStartAt(date, data.raceTime, data.timeZone);
+  if (!startAt) return alert("Could not calculate the next race time. Check the season timing.");
   const item = {
     id: `${data.activeSeasonId}-r${round}`,
     round,
     date,
+    time: data.raceTime,
+    timeZone: data.timeZone,
+    startAt,
     track,
     config: document.getElementById("newRoundConfig").value.trim(),
     status: "upcoming"
@@ -1144,7 +1289,6 @@ document.getElementById("addRoundBtn").addEventListener("click", async () => {
   await saveScheduleItem(item);
   document.getElementById("newRoundTrack").value = "";
   document.getElementById("newRoundConfig").value = "";
-  document.getElementById("newRoundDate").value = "";
   refreshAll();
   fillAdminForms();
   alert(`Round ${round} added.`);
@@ -1162,6 +1306,9 @@ document.getElementById("createSeasonBtn").addEventListener("click", async () =>
     results: {},
     pointsScale: structuredClone(data.pointsScale || defaultData.pointsScale),
     drops: Number(data.drops) || 0,
+    firstRaceDate: "",
+    raceTime: "",
+    timeZone: getLocalTimeZone(),
     createdAt: Date.now()
   };
   data.seasons.push(season);

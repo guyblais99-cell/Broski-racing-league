@@ -142,7 +142,7 @@
     <section id="schedule" class="section">
       <div class="section-head">
         <h1>Schedule</h1>
-        <p class="muted">Season calendar. Times shown in local league time (adjust as needed).</p>
+        <p class="muted">Race start times are shown in each visitor’s local time zone. The season repeats weekly.</p>
       </div>
       <div class="card">
         <div class="table-wrap">
@@ -150,7 +150,7 @@
             <thead>
               <tr>
                 <th>Round</th>
-                <th>Date</th>
+                <th>Date &amp; local time</th>
                 <th>Track</th>
                 <th>Config</th>
                 <th>Status</th>
@@ -313,6 +313,21 @@
           </div>
 
           <div class="card">
+            <h3>Season race timing</h3>
+            <p class="muted small">Set the first race date and start time once. Later rounds repeat every 7 days on that weekday.</p>
+            <div class="form-row">
+              <label>First race date</label>
+              <input type="date" id="seasonFirstRaceDate" />
+            </div>
+            <div class="form-row">
+              <label>Start time (your local time)</label>
+              <input type="time" id="seasonRaceTime" />
+            </div>
+            <p class="muted small" id="seasonTimezoneHint"></p>
+            <button type="button" class="btn primary" id="saveSeasonTimingBtn">Save season timing</button>
+          </div>
+
+          <div class="card">
             <h3>Edit schedule entry</h3>
             <div class="form-row">
               <label>Select round</label>
@@ -327,10 +342,6 @@
               <input type="text" id="editConfig" />
             </div>
             <div class="form-row">
-              <label>Date (YYYY-MM-DD)</label>
-              <input type="date" id="editDate" />
-            </div>
-            <div class="form-row">
               <label>Status</label>
               <select id="editStatus">
                 <option value="upcoming">Upcoming</option>
@@ -343,6 +354,7 @@
 
           <div class="card">
             <h3>Add schedule round</h3>
+            <p class="muted small">New rounds use the season’s weekly timing.</p>
             <div class="form-row">
               <label>Track</label>
               <input type="text" id="newRoundTrack" maxlength="100" />
@@ -350,10 +362,6 @@
             <div class="form-row">
               <label>Config</label>
               <input type="text" id="newRoundConfig" maxlength="100" />
-            </div>
-            <div class="form-row">
-              <label>Date (YYYY-MM-DD)</label>
-              <input type="date" id="newRoundDate" />
             </div>
             <button type="button" class="btn primary" id="addRoundBtn">Add round</button>
           </div>

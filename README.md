@@ -100,14 +100,14 @@ The cached app shell can open without a connection; Firebase data still requires
 ## Features
 
 - Home — next race, quick stats
-- Schedule — season calendar
+- Schedule — set a season’s first race date and local start time once; later rounds repeat weekly, and visitors see race times in their own time zone
 - Standings — points + drops
 - Results — per-round tables from uploads
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls
 - Drivers — roster from results
 - Comm Hub — shared message board
-- Admin — JSON results upload, schedule edits/additions, season creation, points, daily messages/polls, export/import
+- Admin — JSON results upload, weekly season timing, schedule edits/additions, season creation, points, daily messages/polls, export/import
 
 ### Results JSON upload
 
