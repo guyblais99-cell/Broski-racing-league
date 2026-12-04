@@ -802,6 +802,7 @@ main {
   width: auto;
   white-space: nowrap;
   text-align: left;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text);
   padding: 0.5rem 0.7rem;
