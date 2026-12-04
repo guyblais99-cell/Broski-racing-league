@@ -2,12 +2,13 @@ import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./fireba
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
-let query, orderBy, where, limit, deleteDoc, writeBatch, serverTimestamp;
+let query, orderBy, where, limit, startAfter, deleteDoc, writeBatch, serverTimestamp;
 
 const LOCAL_KEY = "broski_league_data_v1";
 const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";
 const HUB_NAME_KEY = "broski_group_chat_display_name_v1";
 const DEMO_SEASON_ID = "season-original-demo-2025-26";
+const HUB_CHAT_PAGE_SIZE = 50;
 
 const defaultData = {
   leagueName: "Broski Racing League",
@@ -183,6 +184,13 @@ let hubReadTopic = "";
 let hubSeenMessageIds = new Set();
 let hubReadStateInitialized = false;
 let hubMessageSourceReady = false;
+let hubVisibleMessageCount = HUB_CHAT_PAGE_SIZE;
+let hubLoadedMessages = new Map();
+let hubOlderCursor = null;
+let hubHasMoreMessages = false;
+let hubOlderPageLoaded = false;
+let hubLoadingOlderMessages = false;
+let hubHistoryLoadError = "";
 let firebaseLoadComplete = false;
 let firebaseSeedPromise = null;
 let adminMessages = [];
@@ -350,6 +358,7 @@ async function initFirebase() {
       orderBy,
       where,
       limit,
+      startAfter,
       deleteDoc,
       writeBatch,
       serverTimestamp
@@ -410,7 +419,18 @@ function loadLocal() {
     data = structuredClone(defaultData);
   }
   ensureSeasonModel();
+  resetHubHistory();
   hubMessageSourceReady = true;
+}
+
+function resetHubHistory() {
+  hubVisibleMessageCount = HUB_CHAT_PAGE_SIZE;
+  hubLoadedMessages = new Map();
+  hubOlderCursor = null;
+  hubHasMoreMessages = false;
+  hubOlderPageLoaded = false;
+  hubLoadingOlderMessages = false;
+  hubHistoryLoadError = "";
 }
 
 function saveLocal() {
@@ -554,9 +574,20 @@ async function saveAdminSeason(season) {
 
 function listenMessages() {
   if (unsubMessages) unsubMessages();
-  const q = query(collection(db, "messages"), orderBy("ts", "desc"), limit(100));
+  resetHubHistory();
+  const q = query(collection(db, "messages"), orderBy("ts", "desc"), limit(HUB_CHAT_PAGE_SIZE));
   unsubMessages = onSnapshot(q, (snap) => {
-    data.messages = snap.docs.map((messageDoc) => normalizeChatMessage(messageDoc.id, messageDoc.data()));
+    snap.docs.forEach((messageDoc) => {
+      hubLoadedMessages.set(
+        messageDoc.id,
+        normalizeChatMessage(messageDoc.id, messageDoc.data())
+      );
+    });
+    data.messages = [...hubLoadedMessages.values()].sort((a, b) => b.ts - a.ts);
+    if (!hubOlderPageLoaded) {
+      hubOlderCursor = snap.docs[snap.docs.length - 1] || null;
+      hubHasMoreMessages = snap.docs.length === HUB_CHAT_PAGE_SIZE;
+    }
     hubMessageSourceReady = true;
     renderHub();
     const communityPanelOpen = document.querySelector('[data-admin-panel="community"]').classList.contains("active");
@@ -791,13 +822,13 @@ function escapeHtml(str) {
 function getCountryFlag(countryCode) {
   const code = String(countryCode || "").trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(code)) return "";
-  return String.fromCodePoint(...Array.from(code, (letter) => 127397 + letter.charCodeAt(0)));
+  return `<img class="driver-flag" src="https://flagcdn.com/w40/${code.toLowerCase()}.png" alt="${escapeHtml(code)} flag" loading="lazy" decoding="async">`;
 }
 
 function renderDriverName(name, countryCode) {
   const flag = getCountryFlag(countryCode);
   const flagMarkup = flag
-    ? `<span class="driver-flag" role="img" aria-label="${escapeHtml(countryCode)} flag">${flag}</span>`
+    ? flag
     : "";
   return `<span class="driver-identity">${flagMarkup}<span class="driver-name">${escapeHtml(name)}</span></span>`;
 }
@@ -1060,6 +1091,40 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "") {
     : "";
 }
 
+let activeHighlightDrag = null;
+
+document.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "mouse" || event.button !== 0 || !(event.target instanceof Element)) return;
+  const grid = event.target.closest(".race-highlight-grid");
+  if (!(grid instanceof HTMLElement) || grid.scrollWidth <= grid.clientWidth) return;
+  activeHighlightDrag = {
+    grid,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startScrollLeft: grid.scrollLeft
+  };
+  grid.classList.add("is-dragging");
+  grid.setPointerCapture(event.pointerId);
+});
+
+document.addEventListener("pointermove", (event) => {
+  if (!activeHighlightDrag || event.pointerId !== activeHighlightDrag.pointerId) return;
+  const delta = event.clientX - activeHighlightDrag.startX;
+  if (Math.abs(delta) > 3) event.preventDefault();
+  activeHighlightDrag.grid.scrollLeft = activeHighlightDrag.startScrollLeft - delta;
+});
+
+function finishHighlightDrag(event) {
+  if (!activeHighlightDrag || event.pointerId !== activeHighlightDrag.pointerId) return;
+  const { grid } = activeHighlightDrag;
+  grid.classList.remove("is-dragging");
+  if (grid.hasPointerCapture(event.pointerId)) grid.releasePointerCapture(event.pointerId);
+  activeHighlightDrag = null;
+}
+
+document.addEventListener("pointerup", finishHighlightDrag);
+document.addEventListener("pointercancel", finishHighlightDrag);
+
 function renderResults() {
   const list = document.getElementById("roundList");
   const season = getSeasonById(selectedSeasonId);
@@ -1231,8 +1296,19 @@ function renderHub() {
     .filter((message) => (message.topic || "General") === hubReadTopic)
     .slice()
     .sort((a, b) => b.ts - a.ts);
-  feed.innerHTML = msgs.length
-    ? msgs
+  const visibleMessages = msgs.slice(0, hubVisibleMessageCount);
+  const hasMoreMessages = useFirebase
+    ? hubHasMoreMessages
+    : hubVisibleMessageCount < msgs.length;
+  const historyStatus = hubLoadingOlderMessages
+    ? "Loading older messages…"
+    : hubHistoryLoadError || (hasMoreMessages
+      ? "Scroll down to load older messages."
+      : visibleMessages.length
+        ? "You’ve reached the oldest message."
+        : "");
+  feed.innerHTML = `${visibleMessages.length
+    ? visibleMessages
     .map(
       (m) => `<div class="hub-message">
       <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
@@ -1240,8 +1316,68 @@ function renderHub() {
     </div>`
     )
     .join("")
-    : `<p class="muted">No messages in ${escapeHtml(hubReadTopic)} yet. Start the conversation by posting a message.</p>`;
+    : `<p class="muted">No messages in ${escapeHtml(hubReadTopic)} yet. Start the conversation by posting a message.</p>`}
+    ${historyStatus
+      ? `<p class="hub-history-status muted small" role="status" aria-live="polite">${historyStatus}</p>`
+      : ""}`;
   updateHubUnreadIndicators();
+  maybeLoadOlderHubMessages();
+}
+
+function maybeLoadOlderHubMessages() {
+  if (!hubMessageSourceReady || hubLoadingOlderMessages || hubHistoryLoadError) return;
+  if (!document.getElementById("hub").classList.contains("active")) return;
+  const hasMoreMessages = useFirebase
+    ? hubHasMoreMessages
+    : hubVisibleMessageCount < (data.messages || []).filter(
+      (message) => (message.topic || "General") === hubReadTopic
+    ).length;
+  if (!hasMoreMessages) return;
+  const feed = document.getElementById("hubFeed");
+  if (feed.getBoundingClientRect().bottom <= window.innerHeight + 200) {
+    loadOlderHubMessages();
+  }
+}
+
+async function loadOlderHubMessages() {
+  if (hubLoadingOlderMessages) return;
+  hubLoadingOlderMessages = true;
+  renderHub();
+  try {
+    if (useFirebase) {
+      if (!hubOlderCursor || !hubHasMoreMessages) {
+        hubHasMoreMessages = false;
+        return;
+      }
+      const olderSnapshot = await getDocs(query(
+        collection(db, "messages"),
+        orderBy("ts", "desc"),
+        startAfter(hubOlderCursor),
+        limit(HUB_CHAT_PAGE_SIZE)
+      ));
+      olderSnapshot.docs.forEach((messageDoc) => {
+        hubLoadedMessages.set(
+          messageDoc.id,
+          normalizeChatMessage(messageDoc.id, messageDoc.data())
+        );
+      });
+      data.messages = [...hubLoadedMessages.values()].sort((a, b) => b.ts - a.ts);
+      if (olderSnapshot.docs.length) {
+        hubOlderCursor = olderSnapshot.docs[olderSnapshot.docs.length - 1];
+        hubVisibleMessageCount += olderSnapshot.docs.length;
+      }
+      hubOlderPageLoaded = true;
+      hubHasMoreMessages = olderSnapshot.docs.length === HUB_CHAT_PAGE_SIZE;
+    } else {
+      hubVisibleMessageCount += HUB_CHAT_PAGE_SIZE;
+    }
+  } catch (error) {
+    console.error("Could not load older Group Chat messages", error);
+    hubHistoryLoadError = "Could not load older messages. Scroll to retry.";
+  } finally {
+    hubLoadingOlderMessages = false;
+    renderHub();
+  }
 }
 
 function loadHubDisplayName() {
@@ -1843,6 +1979,7 @@ async function deleteChatMessages(ids) {
 
   const idsToDelete = new Set(uniqueIds);
   data.messages = (data.messages || []).filter((message) => !idsToDelete.has(message.id));
+  uniqueIds.forEach((id) => hubLoadedMessages.delete(id));
   adminMessages = adminMessages.filter((message) => !idsToDelete.has(message.id));
   hubSeenMessageIds = new Set([...hubSeenMessageIds].filter((id) => !idsToDelete.has(id)));
   persistHubReadState();
@@ -3069,6 +3206,7 @@ document.getElementById("hubReadTopic").addEventListener("change", (event) => {
 });
 
 document.getElementById("refreshHub").addEventListener("click", async () => {
+  hubHistoryLoadError = "";
   if (useFirebase) await loadFromFirestore();
   else {
     loadLocal();
@@ -3083,6 +3221,10 @@ function showSectionFromLocation() {
 
 window.addEventListener("hashchange", showSectionFromLocation);
 window.addEventListener("popstate", showSectionFromLocation);
+window.addEventListener("scroll", () => {
+  if (hubHistoryLoadError) hubHistoryLoadError = "";
+  maybeLoadOlderHubMessages();
+}, { passive: true });
 
 initFirebase().then(() => {
   refreshAll();

@@ -606,8 +606,10 @@ main {
 
 .driver-flag {
   flex: 0 0 auto;
-  font-size: 1.2em;
-  line-height: 1;
+  width: 1.5rem;
+  max-height: 1rem;
+  object-fit: contain;
+  object-position: center;
 }
 
 #standingsTable .driver-name,
@@ -831,6 +833,23 @@ main {
   -webkit-overflow-scrolling: touch;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .race-highlight-grid {
+    cursor: grab;
+    scrollbar-width: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .race-highlight-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .race-highlight-grid.is-dragging {
+    cursor: grabbing;
+  }
+}
+
 .race-highlight {
   display: grid;
   align-content: start;
@@ -958,11 +977,15 @@ textarea {
 }
 
 .hub-feed {
-  max-height: 520px;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+.hub-history-status {
+  margin: 0;
+  padding: 0.4rem 0;
+  text-align: center;
 }
 
 .hub-message {
