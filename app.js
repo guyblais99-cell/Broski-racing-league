@@ -979,7 +979,8 @@ function renderHome() {
       data.results[latestRace.id],
       "Latest race highlights",
       `R${latestRace.round} · ${latestRace.track} · ${formatRaceDateTime(latestRace)}`,
-      latestRace
+      latestRace,
+      true
     );
   } else {
     homeRaceHighlights.classList.add("hidden");
@@ -1061,17 +1062,23 @@ function getRaceLeaders(rows, metric, direction = "max") {
   return { score, rows: measured.filter(({ value }) => value === score).map(({ row }) => row) };
 }
 
-function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", videoRound = null) {
+function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", videoRound = null, isHome = false) {
   const highlights = [];
-  const add = (label, leaders, detail) => {
+  const add = (label, leaders, detail, isWinner = false) => {
     if (!leaders) return;
-    highlights.push(`<article class="race-highlight">
+    const winnerNames = leaders.rows.map((row) => escapeHtml(row.name)).join(", ");
+    const winnerClass = isHome && isWinner ? " race-highlight-winner" : "";
+    const congratulations = isHome && isWinner
+      ? `<small class="race-winner-congrats">Congrats ${winnerNames} for the win!</small>`
+      : "";
+    highlights.push(`<article class="race-highlight${winnerClass}">
       <span>${escapeHtml(label)}</span>
-      <strong>${leaders.rows.map((row) => escapeHtml(row.name)).join(", ")}</strong>
+      <strong>${winnerNames}</strong>
       <small>${escapeHtml(detail(leaders.score))}</small>
+      ${congratulations}
     </article>`);
   };
-  add("Race winner", getRaceLeaders(rows, (row) => row.position, "min"), () => "1st place");
+  add("Race winner", getRaceLeaders(rows, (row) => row.position, "min"), () => "1st place", true);
   const gainers = getRaceLeaders(rows, (row) => row.positionsGained, "max");
   if (gainers?.score > 0) add("Most positions gained", gainers, (score) => `+${score} places`);
   const positionsLost = getRaceLeaders(rows, (row) => row.positionsGained, "min");

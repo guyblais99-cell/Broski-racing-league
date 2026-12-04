@@ -822,6 +822,34 @@ main {
   margin: 0.5rem 0;
 }
 
+.home-race-highlights {
+  margin-bottom: 1.5rem;
+}
+
+.home-race-highlights .race-highlights-heading h4 {
+  font-family: var(--display);
+  font-size: 1.25rem;
+  letter-spacing: 0.03em;
+}
+
+.home-race-highlights .race-highlight-winner {
+  border-color: rgba(255, 215, 0, 0.65);
+  background: linear-gradient(145deg, rgba(255, 215, 0, 0.2), rgba(255, 215, 0, 0.06));
+  box-shadow: 0 0 18px rgba(255, 215, 0, 0.12);
+}
+
+.home-race-highlights .race-highlight-winner > span {
+  color: #ffd700;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.home-race-highlights .race-winner-congrats {
+  color: #ffd700;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .race-highlights {
   margin-top: 1.25rem;
 }
