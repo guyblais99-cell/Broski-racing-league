@@ -1890,7 +1890,7 @@ function renderPodiumAndHomeStandings() {
     const d = list[i - 1];
     const nameEl = document.querySelector(`.podium-driver[data-slot="${i}"]`);
     const ptsEl = document.querySelector(`.podium-pts[data-pts="${i}"]`);
-    if (nameEl) nameEl.textContent = d ? d.name : "—";
+    if (nameEl) nameEl.innerHTML = d ? renderDriverName(d.name, d.countryCode) : "—";
     if (ptsEl) ptsEl.textContent = d ? d.points + " pts" : "";
   }
   const tbody = document.querySelector("#homeStandingsTable tbody");
