@@ -230,7 +230,7 @@
     <section id="results" class="section">
       <div class="section-head">
         <h1>Race Results</h1>
-        <p class="muted">Select a round to view finishing order and key stats.</p>
+        <p class="muted">Select a round to view finishing order, race highlights, and available driver stats.</p>
       </div>
       <div class="results-layout">
         <div class="card results-list-card">
@@ -361,14 +361,16 @@
           <div class="admin-grid">
             <div class="card">
               <h3>Upload race results</h3>
-              <p class="muted small">The season selected above applies here. Choose its round, then paste or upload JSON. Uploading replaces that round’s results; standings and drivers update automatically by name.</p>
+              <p class="muted small">The season selected above applies here. Choose its round, then paste or upload JSON. Uploading replaces that round’s results; standings and drivers update automatically by name. Full iRacing event exports also fill the track, config, start time, and race stats.</p>
               <details class="help-details">
                 <summary>Supported JSON formats</summary>
                 <ul class="muted small">
                   <li>Array of <code>{ name, position, points?, incidents? }</code></li>
                   <li>Object with <code>results</code> or <code>session_results</code> arrays</li>
                   <li>iRacing <code>session_results[].results[]</code></li>
+                  <li>iRacing event-result exports wrapped in <code>data</code>; the RACE session is selected automatically</li>
                 </ul>
+                <p class="muted small">Points priority: iRacing championship points, iRacing league points, uploaded points, then the season’s finishing-position scale.</p>
               </details>
               <div class="form-row">
                 <label for="uploadRound">Round</label>
@@ -387,9 +389,9 @@
             </div>
             <div class="card">
               <h3>Points system</h3>
-              <p class="muted small">Set this once per season. Extra finishing places receive 0 points.</p>
+              <p class="muted small">Fallback for uploads without iRacing or explicit points. Extra finishing places receive 0 points.</p>
               <div class="form-row">
-                <label for="pointsScale">Points by finishing position</label>
+                <label for="pointsScale">Fallback points by finishing position</label>
                 <input type="text" id="pointsScale" value="25,18,15,12,10,8,6,4,2,1" />
               </div>
               <div class="form-row">

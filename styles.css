@@ -752,6 +752,67 @@ main {
   background: rgba(255, 59, 59, 0.12);
 }
 
+.race-event-stats {
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin: 0.5rem 0;
+}
+
+.race-highlights {
+  margin-top: 1.25rem;
+}
+
+.race-highlights h4 {
+  margin: 0 0 0.65rem;
+}
+
+.race-highlight-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 0.6rem;
+}
+
+.race-highlight {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.race-highlight span,
+.race-highlight small {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.race-highlight strong {
+  overflow-wrap: anywhere;
+}
+
+.race-row-secondary {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.results-detail-card .data-table {
+  min-width: 1180px;
+}
+
+.race-gain {
+  color: var(--success);
+  font-weight: 700;
+}
+
+.race-loss {
+  color: var(--danger);
+  font-weight: 700;
+}
+
 .drivers-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

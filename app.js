@@ -723,6 +723,13 @@ async function postMessage(name, text, topic) {
   }
 }
 
+function getResultPoints(result, scale = defaultData.pointsScale) {
+  const officialPoints = result.iracingChampPoints ?? result.iracingLeaguePoints;
+  if (officialPoints != null) return officialPoints;
+  if (result.points != null) return result.points;
+  return scale[result.position - 1] || 0;
+}
+
 function computeStandings(season = data) {
   const scale = season.pointsScale || defaultData.pointsScale;
   const drops = Number(season.drops) || 0;
@@ -742,7 +749,7 @@ function computeStandings(season = data) {
         map.set(r.name, { name: r.name, pointsByRound: new Map(), wins: 0, podiums: 0, starts: 0, best: 99 });
       }
       const d = map.get(r.name);
-      const pts = r.points != null ? r.points : scale[r.position - 1] || 0;
+      const pts = getResultPoints(r, scale);
       d.pointsByRound.set(roundId, pts);
       d.starts += 1;
       if (r.position === 1) d.wins += 1;
@@ -961,6 +968,57 @@ function renderStandings() {
 
 let selectedRoundId = null;
 
+function formatLapTime(value) {
+  const lapTime = Number(value);
+  if (!Number.isFinite(lapTime) || lapTime <= 0) return "–";
+  const hundredths = Math.round(lapTime / 100);
+  const minutes = Math.floor(hundredths / 6000);
+  const seconds = ((hundredths % 6000) / 100).toFixed(2).padStart(5, "0");
+  return `${minutes}:${seconds}`;
+}
+
+function getRaceLeaders(rows, metric, direction = "max") {
+  const measured = rows
+    .map((row) => ({ row, value: metric(row) }))
+    .filter(({ value }) => Number.isFinite(value));
+  if (!measured.length) return null;
+  const score = direction === "min"
+    ? Math.min(...measured.map(({ value }) => value))
+    : Math.max(...measured.map(({ value }) => value));
+  return { score, rows: measured.filter(({ value }) => value === score).map(({ row }) => row) };
+}
+
+function renderRaceHighlights(rows) {
+  const highlights = [];
+  const add = (label, leaders, detail) => {
+    if (!leaders) return;
+    highlights.push(`<article class="race-highlight">
+      <span>${escapeHtml(label)}</span>
+      <strong>${leaders.rows.map((row) => escapeHtml(row.name)).join(", ")}</strong>
+      <small>${escapeHtml(detail(leaders.score))}</small>
+    </article>`);
+  };
+  add("Race winner", getRaceLeaders(rows, (row) => row.position, "min"), () => "1st place");
+  const gainers = getRaceLeaders(rows, (row) => row.positionsGained, "max");
+  if (gainers?.score > 0) add("Most positions gained", gainers, (score) => `+${score} places`);
+  const positionsLost = getRaceLeaders(rows, (row) => row.positionsGained, "min");
+  if (positionsLost?.score < 0) {
+    add("Most positions lost", positionsLost, (score) => `${Math.abs(score)} places`);
+  }
+  add("Most incidents", getRaceLeaders(rows, (row) => row.incidents), (score) => `${score} incidents`);
+  const lapLeaders = getRaceLeaders(rows, (row) => row.lapsLed);
+  if (lapLeaders?.score > 0) add("Most laps led", lapLeaders, (score) => `${score} laps led`);
+  add("Fastest lap", getRaceLeaders(rows, (row) => row.bestLapTime, "min"), formatLapTime);
+  add("Most laps completed", getRaceLeaders(rows, (row) => row.lapsCompleted), (score) => `${score} laps`);
+  add("Fewest incidents", getRaceLeaders(rows, (row) => row.incidents, "min"), (score) => `${score} incidents`);
+  return highlights.length
+    ? `<section class="race-highlights" aria-label="Race highlights">
+        <h4>Race highlights</h4>
+        <div class="race-highlight-grid">${highlights.join("")}</div>
+      </section>`
+    : "";
+}
+
 function renderResults() {
   const list = document.getElementById("roundList");
   const season = getSeasonById(selectedSeasonId);
@@ -1005,20 +1063,48 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     return;
   }
 
+  const raceMetadata = s.raceMetadata || {};
+  const eventStats = [
+    raceMetadata.lapsComplete != null ? `${raceMetadata.lapsComplete} laps` : "",
+    raceMetadata.strengthOfField != null ? `SoF ${raceMetadata.strengthOfField}` : "",
+    raceMetadata.cautions != null ? `${raceMetadata.cautions} cautions` : "",
+    raceMetadata.cautionLaps != null ? `${raceMetadata.cautionLaps} caution laps` : "",
+    raceMetadata.leadChanges != null ? `${raceMetadata.leadChanges} lead changes` : "",
+    raceMetadata.bestLapTime != null ? `Event best ${formatLapTime(raceMetadata.bestLapTime)}` : "",
+    raceMetadata.averageLapTime != null ? `Event average ${formatLapTime(raceMetadata.averageLapTime)}` : ""
+  ].filter(Boolean);
   el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
-    <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(formatSeasonCars(season))} · ${escapeHtml(s.config || "")}</p>
+    <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(s.car || formatSeasonCars(season))} · ${escapeHtml(s.config || "")}</p>
+    ${raceMetadata.seriesName ? `<p class="muted small">${escapeHtml(raceMetadata.seriesName)}${raceMetadata.sessionId ? ` · Session ${escapeHtml(raceMetadata.sessionId)}` : ""}</p>` : ""}
+    ${eventStats.length ? `<p class="race-event-stats">${eventStats.map(escapeHtml).join(" · ")}</p>` : ""}
+    ${renderRaceHighlights(rows)}
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table">
-      <thead><tr><th>Pos</th><th>Driver</th><th>Pts</th><th>Inc</th></tr></thead>
+      <thead><tr><th>Pos</th><th>Start</th><th>+/-</th><th>Driver</th><th>Points</th><th>Inc</th><th>Laps</th><th>Led</th><th>Best lap</th><th>Avg lap</th><th>Best N laps</th><th>Qual lap</th><th>iRacing champ pts</th><th>iRacing league pts</th><th>Car</th><th>Result</th></tr></thead>
       <tbody>${rows
         .slice()
         .sort((a, b) => a.position - b.position)
         .map(
-          (r) => `<tr>
+          (r) => {
+            const gainClass = r.positionsGained > 0 ? "race-gain" : r.positionsGained < 0 ? "race-loss" : "";
+            return `<tr>
           <td class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
-          <td>${escapeHtml(r.name)}</td>
-          <td>${r.points != null ? r.points : "–"}</td>
+          <td>${r.startingPosition ?? "–"}</td>
+          <td class="${gainClass}">${r.positionsGained == null ? "–" : r.positionsGained > 0 ? `+${r.positionsGained}` : r.positionsGained}</td>
+          <td>${escapeHtml(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}</td>
+          <td>${getResultPoints(r, season.pointsScale)}</td>
           <td>${r.incidents != null ? r.incidents : "–"}</td>
-        </tr>`
+          <td>${r.lapsCompleted ?? "–"}</td>
+          <td>${r.lapsLed ?? "–"}</td>
+          <td>${formatLapTime(r.bestLapTime)}${r.bestLapNumber != null ? `<small class="race-row-secondary">Lap ${r.bestLapNumber}</small>` : ""}</td>
+          <td>${formatLapTime(r.averageLapTime)}</td>
+          <td>${r.bestNLapTime == null ? "–" : `${formatLapTime(r.bestNLapTime)}${r.bestNLapCount != null ? ` / ${r.bestNLapCount} laps` : ""}`}</td>
+          <td>${formatLapTime(r.qualifyingLapTime)}</td>
+          <td>${r.iracingChampPoints ?? "–"}</td>
+          <td>${r.iracingLeaguePoints ?? "–"}</td>
+          <td>${escapeHtml(r.carName || "–")}${r.carClassName ? `<small class="race-row-secondary">${escapeHtml(r.carClassName)}</small>` : ""}</td>
+          <td>${escapeHtml(r.finishReason || "–")}</td>
+        </tr>`;
+          }
         )
         .join("")}</tbody></table></div>`;
 }
@@ -1442,35 +1528,120 @@ async function addSeasonCarFromInput() {
   if (await updateSeasonCars([...(season.cars || []), car])) input.value = "";
 }
 
-function normalizeResults(raw, season = getAdminSeason()) {
-  let rows = [];
-  if (Array.isArray(raw)) rows = raw;
-  else if (raw?.results && Array.isArray(raw.results)) rows = raw.results;
-  else if (raw?.session_results && Array.isArray(raw.session_results)) {
-    const race =
-      raw.session_results.find((s) => s.simsession_type === 3 || /race/i.test(s.simsession_name || "")) ||
-      raw.session_results[raw.session_results.length - 1];
-    if (race?.results) rows = race.results;
-  } else if (raw?.sessionResults) rows = raw.sessionResults;
+function getRaceData(raw) {
+  return raw && !Array.isArray(raw) && raw.data && typeof raw.data === "object"
+    ? raw.data
+    : raw;
+}
 
+function getRaceMetadata(raw) {
+  const event = getRaceData(raw);
+  if (!event || typeof event !== "object" || Array.isArray(event)) return null;
+  const track = event.track && typeof event.track === "object" ? event.track : {};
+  const start = event.start_time ? new Date(event.start_time) : null;
+  const end = event.end_time ? new Date(event.end_time) : null;
+  const numberOrNull = (value) => {
+    if (value == null || value === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
+  const metadata = {
+    sessionId: event.subsession_id ?? null,
+    seriesName: event.series_name || "",
+    trackName: track.track_name || "",
+    configName: track.config_name || "",
+    startAt: start && !Number.isNaN(start.getTime()) ? start.toISOString() : "",
+    endAt: end && !Number.isNaN(end.getTime()) ? end.toISOString() : "",
+    lapsComplete: numberOrNull(event.event_laps_complete),
+    strengthOfField: numberOrNull(event.event_strength_of_field),
+    cautions: numberOrNull(event.num_cautions),
+    cautionLaps: numberOrNull(event.num_caution_laps),
+    leadChanges: numberOrNull(event.num_lead_changes),
+    bestLapTime: numberOrNull(event.event_best_lap_time) > 0 ? numberOrNull(event.event_best_lap_time) : null,
+    averageLapTime: numberOrNull(event.event_average_lap) > 0 ? numberOrNull(event.event_average_lap) : null
+  };
+  return Object.values(metadata).some((value) => value !== null && value !== "") ? metadata : null;
+}
+
+function normalizeResults(raw, season = getAdminSeason()) {
+  const source = getRaceData(raw);
+  let rows = [];
+  if (Array.isArray(source)) rows = source;
+  else if (Array.isArray(source?.results)) rows = source.results;
+  else if (Array.isArray(source?.session_results)) {
+    const sessions = source.session_results;
+    const race =
+      sessions.find((session) => /^race$/i.test(session.simsession_name || "")) ||
+      sessions.find((session) => /race/i.test(session.simsession_name || "")) ||
+      sessions.find((session) => Number(session.simsession_type) === 6) ||
+      (sessions.length === 1 ? sessions[0] : null);
+    if (Array.isArray(race?.results)) rows = race.results;
+  } else if (Array.isArray(source?.sessionResults)) rows = source.sessionResults;
+
+  rows = rows.filter((row) => row && typeof row === "object" && !Array.isArray(row));
   const scale = season?.pointsScale || defaultData.pointsScale;
-  const positions = rows.map((x) => x.finish_position ?? x.finishPosition ?? x.position).filter((v) => v != null);
-  const hasZero = positions.some((p) => p === 0);
+  const rawPositions = rows.map((row) =>
+    Number(row.finish_position ?? row.finishPosition ?? row.position)
+  ).filter(Number.isFinite);
+  const rawStartingPositions = rows.map((row) =>
+    Number(row.starting_position ?? row.startingPosition ?? row.starting_position_in_class)
+  ).filter(Number.isFinite);
+  const zeroBasedPositions = rawPositions.includes(0);
+  const zeroBasedStartingPositions = rawStartingPositions.includes(0);
+  const numberOrNull = (value) => {
+    if (value == null || value === "") return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  };
 
   return rows
-    .map((r, idx) => {
-      const name = r.name || r.display_name || r.displayName || r.driver_name || r.driverName || null;
-      let position = r.position ?? r.finish_position ?? r.finishPosition ?? r.finish_pos ?? idx + 1;
-      if (hasZero && typeof position === "number") position = position + 1;
-      const incidents = r.incidents ?? r.inc ?? null;
-      let points = r.points ?? r.champ_points ?? null;
-      if (points == null) points = scale[position - 1] || 0;
-      if (!name) return null;
+    .map((row, index) => {
+      const name = row.name || row.display_name || row.displayName || row.driver_name || row.driverName || "";
+      if (!String(name).trim()) return null;
+      const positionValue = row.finish_position ?? row.finishPosition ?? row.position;
+      const rawPosition = numberOrNull(positionValue) ?? index + 1;
+      const position = rawPosition + (positionValue != null && zeroBasedPositions ? 1 : 0);
+      if (!Number.isInteger(position) || position < 1) return null;
+      const startingValue = row.starting_position ?? row.startingPosition ?? row.starting_position_in_class;
+      const rawStartingPosition = numberOrNull(startingValue);
+      const startingPosition = rawStartingPosition == null
+        ? null
+        : rawStartingPosition + (zeroBasedStartingPositions ? 1 : 0);
+      const explicitPoints = numberOrNull(row.points);
+      const iracingChampPoints = numberOrNull(row.champ_points ?? row.iracingChampPoints);
+      const iracingLeaguePoints = numberOrNull(row.league_points ?? row.iracingLeaguePoints);
+      const car = row.car_name || row.carName || "";
       return {
         name: String(name).trim(),
-        position: Number(position),
-        points: Number(points),
-        incidents: incidents != null ? Number(incidents) : null
+        position,
+        startingPosition,
+        positionsGained: startingPosition == null ? null : startingPosition - position,
+        points: iracingChampPoints ?? iracingLeaguePoints ?? explicitPoints ?? (Number(scale[position - 1]) || 0),
+        incidents: numberOrNull(row.incidents ?? row.inc),
+        lapsCompleted: numberOrNull(row.laps_complete ?? row.lapsComplete),
+        lapsLed: numberOrNull(row.laps_lead ?? row.lapsLed),
+        bestLapTime: numberOrNull(row.best_lap_time ?? row.bestLapTime) > 0
+          ? numberOrNull(row.best_lap_time ?? row.bestLapTime)
+          : null,
+        averageLapTime: numberOrNull(row.average_lap ?? row.averageLapTime) > 0
+          ? numberOrNull(row.average_lap ?? row.averageLapTime)
+          : null,
+        bestNLapTime: numberOrNull(row.best_nlaps_time ?? row.bestNLapTime) > 0
+          ? numberOrNull(row.best_nlaps_time ?? row.bestNLapTime)
+          : null,
+        bestNLapCount: numberOrNull(row.best_nlaps_num ?? row.bestNLapCount) > 0
+          ? numberOrNull(row.best_nlaps_num ?? row.bestNLapCount)
+          : null,
+        qualifyingLapTime: numberOrNull(row.qual_lap_time ?? row.qualifyingLapTime) > 0
+          ? numberOrNull(row.qual_lap_time ?? row.qualifyingLapTime)
+          : null,
+        bestLapNumber: numberOrNull(row.best_lap_num ?? row.bestLapNumber),
+        carName: String(car).trim(),
+        carClassName: String(row.car_class_name || row.carClassName || "").trim(),
+        finishReason: String(row.reason_out || row.finishReason || "").trim(),
+        countryCode: String(row.country_code || row.countryCode || "").trim(),
+        iracingChampPoints,
+        iracingLeaguePoints
       };
     })
     .filter(Boolean)
@@ -2425,6 +2596,7 @@ document.getElementById("processUpload").addEventListener("click", async () => {
     status.textContent = "No driver results found in that JSON.";
     return;
   }
+  const raceMetadata = getRaceMetadata(parsed);
   const roundId = document.getElementById("uploadRound").value;
   if (!roundId) {
     status.textContent = "Choose a round in the selected season.";
@@ -2433,10 +2605,18 @@ document.getElementById("processUpload").addEventListener("click", async () => {
   await saveResults(roundId, normalized, season);
   const sched = season.schedule.find((s) => s.id === roundId);
   if (sched) {
+    if (raceMetadata) {
+      sched.raceMetadata = raceMetadata;
+      if (raceMetadata.trackName) sched.track = raceMetadata.trackName;
+      if (raceMetadata.configName) sched.config = raceMetadata.configName;
+      if (raceMetadata.startAt) sched.startAt = raceMetadata.startAt;
+      const eventCars = [...new Set(normalized.map((entry) => entry.carName).filter(Boolean))];
+      if (eventCars.length === 1) sched.car = eventCars[0];
+    }
     sched.status = "completed";
     await saveScheduleItem(sched, season);
   }
-  status.textContent = `Saved ${normalized.length} drivers.`;
+  status.textContent = `Saved ${normalized.length} drivers${raceMetadata?.trackName ? ` from ${raceMetadata.trackName}` : ""}.`;
   document.getElementById("jsonPaste").value = "";
   fileInput.value = "";
   if (useFirebase) await loadFromFirestore();
