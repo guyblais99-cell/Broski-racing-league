@@ -751,6 +751,9 @@ function computeStandings(season = data) {
       const d = map.get(r.name);
       const pts = getResultPoints(r, scale);
       d.pointsByRound.set(roundId, pts);
+      if (!d.countryCode && /^[A-Z]{2}$/.test(String(r.countryCode || "").trim().toUpperCase())) {
+        d.countryCode = String(r.countryCode).trim().toUpperCase();
+      }
       d.starts += 1;
       if (r.position === 1) d.wins += 1;
       if (r.position <= 3) d.podiums += 1;
@@ -762,9 +765,11 @@ function computeStandings(season = data) {
       const sorted = roundIds
         .map((roundId) => d.pointsByRound.get(roundId) ?? 0)
         .sort((a, b) => a - b);
-      const counted = drops > 0 ? sorted.slice(Math.min(drops, sorted.length)) : sorted;
+      const dropsToApply = Math.min(drops, Math.max(0, sorted.length - 1));
+      const counted = sorted.slice(dropsToApply);
       return {
         name: d.name,
+        countryCode: d.countryCode,
         points: counted.reduce((s, v) => s + v, 0),
         wins: d.wins,
         podiums: d.podiums,
@@ -781,6 +786,20 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function getCountryFlag(countryCode) {
+  const code = String(countryCode || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return "";
+  return String.fromCodePoint(...Array.from(code, (letter) => 127397 + letter.charCodeAt(0)));
+}
+
+function renderDriverName(name, countryCode) {
+  const flag = getCountryFlag(countryCode);
+  const flagMarkup = flag
+    ? `<span class="driver-flag" role="img" aria-label="${escapeHtml(countryCode)} flag">${flag}</span>`
+    : "";
+  return `<span class="driver-identity">${flagMarkup}<span class="driver-name">${escapeHtml(name)}</span></span>`;
 }
 
 function formatDate(iso) {
@@ -912,6 +931,28 @@ function renderHome() {
   const standings = computeStandings();
   const completed = data.schedule.filter((s) => s.status === "completed").length;
   const leader = standings[0];
+  const latestRace = data.schedule
+    .filter((race) => data.results?.[race.id]?.length)
+    .slice()
+    .sort((a, b) => {
+      const timestamp = (race) => {
+        const parsed = Date.parse(race.startAt || race.date || "");
+        return Number.isFinite(parsed) ? parsed : Number(race.round) || 0;
+      };
+      return timestamp(b) - timestamp(a);
+    })[0];
+  const homeRaceHighlights = document.getElementById("homeRaceHighlights");
+  if (latestRace) {
+    homeRaceHighlights.classList.remove("hidden");
+    homeRaceHighlights.innerHTML = renderRaceHighlights(
+      data.results[latestRace.id],
+      "Latest race highlights",
+      `R${latestRace.round} · ${latestRace.track} · ${formatRaceDateTime(latestRace)}`
+    );
+  } else {
+    homeRaceHighlights.classList.add("hidden");
+    homeRaceHighlights.innerHTML = "";
+  }
   document.getElementById("quickStats").innerHTML = `
     <div class="stat-card"><div class="label">Rounds done</div><div class="value">${completed}/${data.schedule.length}</div></div>
     <div class="stat-card"><div class="label">Drivers</div><div class="value">${standings.length}</div></div>
@@ -947,7 +988,7 @@ function renderStandings() {
   const season = getSeasonById(selectedSeasonId);
   const standings = computeStandings(season || {});
   const eventCount = season?.schedule?.length || 0;
-  const dropCount = Math.min(Number(season?.drops) || 0, eventCount);
+  const dropCount = Math.min(Number(season?.drops) || 0, Math.max(0, eventCount - 1));
   document.getElementById("standingsSeasonDescription").textContent =
     season
       ? `${season.label} · counting the best ${eventCount - dropCount} of ${eventCount} scheduled events. Missing events score 0.`
@@ -958,7 +999,7 @@ function renderStandings() {
     .map(
       (d, i) => `<tr>
       <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
-      <td data-label="Driver">${escapeHtml(d.name)}</td><td data-label="Points"><strong>${d.points}</strong></td>
+      <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}</td><td data-label="Points"><strong>${d.points}</strong></td>
       <td data-label="Wins">${d.wins}</td><td data-label="Podiums">${d.podiums}</td>
       <td data-label="Starts">${d.starts}</td><td data-label="Best finish">${d.best}</td>
     </tr>`
@@ -988,7 +1029,7 @@ function getRaceLeaders(rows, metric, direction = "max") {
   return { score, rows: measured.filter(({ value }) => value === score).map(({ row }) => row) };
 }
 
-function renderRaceHighlights(rows) {
+function renderRaceHighlights(rows, title = "Race highlights", subtitle = "") {
   const highlights = [];
   const add = (label, leaders, detail) => {
     if (!leaders) return;
@@ -1006,14 +1047,14 @@ function renderRaceHighlights(rows) {
     add("Most positions lost", positionsLost, (score) => `${Math.abs(score)} places`);
   }
   add("Most incidents", getRaceLeaders(rows, (row) => row.incidents), (score) => `${score} incidents`);
-  const lapLeaders = getRaceLeaders(rows, (row) => row.lapsLed);
-  if (lapLeaders?.score > 0) add("Most laps led", lapLeaders, (score) => `${score} laps led`);
   add("Fastest lap", getRaceLeaders(rows, (row) => row.bestLapTime, "min"), formatLapTime);
-  add("Most laps completed", getRaceLeaders(rows, (row) => row.lapsCompleted), (score) => `${score} laps`);
   add("Fewest incidents", getRaceLeaders(rows, (row) => row.incidents, "min"), (score) => `${score} incidents`);
   return highlights.length
-    ? `<section class="race-highlights" aria-label="Race highlights">
-        <h4>Race highlights</h4>
+    ? `<section class="race-highlights" aria-label="${escapeHtml(title)}">
+        <div class="race-highlights-heading">
+          <h4>${escapeHtml(title)}</h4>
+          ${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}
+        </div>
         <div class="race-highlight-grid">${highlights.join("")}</div>
       </section>`
     : "";
@@ -1086,6 +1127,11 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
         .map(
           (r) => {
             const gainClass = r.positionsGained > 0 ? "race-gain" : r.positionsGained < 0 ? "race-loss" : "";
+            const carName = r.carName || r.carClassName || "–";
+            const carClassName = r.carName && r.carClassName &&
+              r.carName.toLowerCase() !== r.carClassName.toLowerCase()
+              ? r.carClassName
+              : "";
             return `<tr>
           <td class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
           <td>${r.startingPosition ?? "–"}</td>
@@ -1101,7 +1147,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           <td>${formatLapTime(r.qualifyingLapTime)}</td>
           <td>${r.iracingChampPoints ?? "–"}</td>
           <td>${r.iracingLeaguePoints ?? "–"}</td>
-          <td>${escapeHtml(r.carName || "–")}${r.carClassName ? `<small class="race-row-secondary">${escapeHtml(r.carClassName)}</small>` : ""}</td>
+          <td>${escapeHtml(carName)}${carClassName ? `<small class="race-row-secondary">${escapeHtml(carClassName)}</small>` : ""}</td>
           <td>${escapeHtml(r.finishReason || "–")}</td>
         </tr>`;
           }
@@ -1666,7 +1712,7 @@ function renderPodiumAndHomeStandings() {
         .map(
           (d, i) => `<tr>
           <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
-          <td data-label="Driver">${escapeHtml(d.name)}</td>
+          <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}</td>
           <td data-label="Points"><strong>${d.points}</strong></td>
           <td data-label="Wins">${d.wins}</td>
           <td data-label="Podiums">${d.podiums}</td>

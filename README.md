@@ -98,10 +98,10 @@ The cached app shell can open without a connection; Firebase data still requires
 ## Features
 
 - Mobile navigation — browser Back returns to the previous in-app section before leaving the app
-- Home — championship podium first, then next race and quick stats
+- Home — championship podium, next race, quick stats, and a horizontal latest-race highlights scroller
 - Schedule — set a season’s first race date and local start time once; later rounds repeat weekly, visitors see race times in their own time zone, and schedule rows become cards on mobile
 - Event setup — track suggestions cover iRacing’s 29 included track entries; each season can select multiple of iRacing’s 32 included cars or add custom cars for every round
-- Standings — per-season championship totals; with five scheduled events and one drop, each driver's best four scores count, with missed events scoring zero; standings become compact cards on mobile, including the home-page table
+- Standings — per-season championship totals and country flags from uploaded driver data; with five scheduled events and one drop, each driver's best four scores count, with missed events scoring zero; standings become compact cards on mobile, including the home-page table
 - Results — choose a season to view per-round results, race highlights, and available lap, incident, position-gain, car, and iRacing points stats
 - About — league overview and how results are uploaded and calculated
 - Season history — standings and race-by-race results for past seasons
