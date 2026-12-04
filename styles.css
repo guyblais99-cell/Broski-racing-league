@@ -884,6 +884,40 @@ main {
   min-width: 1180px;
 }
 
+.race-video-link {
+  margin: 0.75rem 0;
+}
+
+.race-video-link a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--accent-2);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.race-video-link a:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.race-video-admin {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.race-video-admin h4 {
+  margin: 0 0 0.35rem;
+}
+
+.result-more-stats {
+  display: none;
+}
+
 .race-gain {
   color: var(--success);
   font-weight: 700;
@@ -1518,6 +1552,154 @@ code {
   .season-controls {
     align-items: stretch;
     flex-direction: column;
+  }
+}
+
+@media (max-width: 900px) {
+  .results-list-card {
+    padding: 0.9rem;
+  }
+
+  .round-list {
+    display: flex;
+    gap: 0.4rem;
+    overflow-x: auto;
+    padding-bottom: 0.35rem;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .round-list li {
+    flex: 0 0 auto;
+  }
+
+  .round-list li button {
+    width: auto;
+    white-space: nowrap;
+    border: 1px solid var(--border);
+    padding: 0.5rem 0.7rem;
+  }
+
+  .results-detail-card {
+    min-width: 0;
+    padding: 0.9rem;
+  }
+
+  .results-detail-card .table-wrap {
+    overflow: visible;
+  }
+
+  .results-detail-card .data-table {
+    display: block;
+    min-width: 0;
+    font-size: 0.85rem;
+  }
+
+  .results-detail-card .data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .results-detail-card .data-table tbody {
+    display: grid;
+    gap: 0.55rem;
+  }
+
+  .results-detail-card .data-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "position driver driver"
+      "points gain incidents"
+      "start laps bestlap"
+      "car car car";
+    gap: 0 0.5rem;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-elevated);
+  }
+
+  .results-detail-card .data-table td {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.1rem;
+    padding: 0.4rem 0.15rem;
+    border-bottom: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .results-detail-card .data-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .results-detail-card .data-table td:nth-child(1) { grid-area: position; font-size: 1.1rem; font-weight: 700; }
+  .results-detail-card .data-table td:nth-child(2) { grid-area: start; }
+  .results-detail-card .data-table td:nth-child(3) { grid-area: gain; }
+  .results-detail-card .data-table td:nth-child(4) { grid-area: driver; font-weight: 600; }
+  .results-detail-card .data-table td:nth-child(4)::before { content: none; }
+  .results-detail-card .data-table td:nth-child(5) { grid-area: points; }
+  .results-detail-card .data-table td:nth-child(6) { grid-area: incidents; }
+  .results-detail-card .data-table td:nth-child(7) { grid-area: laps; }
+  .results-detail-card .data-table td:nth-child(9) { grid-area: bestlap; }
+  .results-detail-card .data-table td:nth-child(15) { grid-area: car; }
+  .results-detail-card .data-table td:nth-child(8),
+  .results-detail-card .data-table td:nth-child(10),
+  .results-detail-card .data-table td:nth-child(11),
+  .results-detail-card .data-table td:nth-child(12),
+  .results-detail-card .data-table td:nth-child(13),
+  .results-detail-card .data-table td:nth-child(14),
+  .results-detail-card .data-table td:nth-child(16) {
+    display: none;
+  }
+
+  .results-detail-card .result-more-stats {
+    display: block;
+    margin-top: 0.45rem;
+    font-size: 0.76rem;
+    font-weight: 400;
+  }
+
+  .results-detail-card .result-more-stats summary {
+    color: var(--accent-2);
+    cursor: pointer;
+  }
+
+  .results-detail-card .result-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem 0.7rem;
+    margin: 0.55rem 0 0;
+  }
+
+  .results-detail-card .result-stats-grid div {
+    min-width: 0;
+  }
+
+  .results-detail-card .result-stats-grid dt {
+    color: var(--muted);
+    font-size: 0.62rem;
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+
+  .results-detail-card .result-stats-grid dd {
+    margin: 0.1rem 0 0;
+    overflow-wrap: anywhere;
   }
 }
 

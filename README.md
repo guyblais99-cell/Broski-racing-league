@@ -102,14 +102,14 @@ The cached app shell can open without a connection; Firebase data still requires
 - Schedule — set a season’s first race date and local start time once; later rounds repeat weekly, visitors see race times in their own time zone, and schedule rows become cards on mobile
 - Event setup — track suggestions cover iRacing’s 29 included track entries; each season can select multiple of iRacing’s 32 included cars or add custom cars for every round
 - Standings — per-season championship totals and country flags from uploaded driver data (flags load from FlagCDN and need an internet connection); with five scheduled events and one drop, each driver's best four scores count, with missed events scoring zero; standings become compact cards on mobile, including the home-page table
-- Results — choose a season to view per-round results, race highlights, and available lap, incident, position-gain, car, and iRacing points stats
+- Results — choose a season to view per-round results, highlights, stats, and optional YouTube race links; mobile results use compact driver cards with expandable stats
 - About — league overview and how results are uploaded and calculated
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls
 - Drivers — roster from results
 - Group Chat — separate topic boards, full-page message history with older messages loaded as you scroll, and Admin tools to filter and delete messages; the mobile composer collapses by default
 - Standings — public protest form with an optional replay timestamp; submissions are available to admins in the Community section
-- Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings; admins can filter/delete chat messages and delete selected or all protests; the active season label follows the season marked current, seasons can be renamed or deleted, rounds can be edited or deleted with their results, and the original demo season can be restored without replacing existing seasons
+- Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings; race video links save separately from result uploads; admins can filter/delete chat messages and delete selected or all protests; the active season label follows the season marked current, seasons can be renamed or deleted, rounds can be edited or deleted with their results, and the original demo season can be restored without replacing existing seasons
 
 ### Results JSON upload
 

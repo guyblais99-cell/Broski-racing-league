@@ -388,6 +388,16 @@
               </div>
               <button type="button" class="btn primary" id="processUpload">Process &amp; save results</button>
               <p id="uploadStatus" class="muted small" role="status"></p>
+              <div class="race-video-admin">
+                <h4>Race video link</h4>
+                <p class="muted small">Uses the selected round above. Save this separately whenever the YouTube video is ready; it won’t upload or replace race results. Leave blank to remove a saved link.</p>
+                <div class="form-row">
+                  <label for="raceYoutubeUrl">YouTube URL</label>
+                  <input type="url" id="raceYoutubeUrl" maxlength="500" placeholder="https://youtu.be/…" />
+                </div>
+                <button type="button" class="btn ghost" id="saveRaceYoutubeUrlBtn">Save video link</button>
+                <p id="raceYoutubeUrlStatus" class="muted small" role="status"></p>
+              </div>
             </div>
             <div class="card">
               <h3>Points system</h3>

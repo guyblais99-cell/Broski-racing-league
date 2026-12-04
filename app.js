@@ -1151,6 +1151,30 @@ function renderResults() {
   renderResultDetail(season);
 }
 
+function getYoutubeUrl(value) {
+  const rawUrl = String(value || "").trim();
+  if (!rawUrl) return "";
+  try {
+    const url = new URL(rawUrl);
+    const allowedHosts = ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"];
+    return url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      allowedHosts.includes(url.hostname.toLowerCase())
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderRaceVideoLink(round) {
+  const url = getYoutubeUrl(round.youtubeUrl);
+  return url
+    ? `<p class="race-video-link"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">▶ Watch race on YouTube</a></p>`
+    : "";
+}
+
 function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const el = document.getElementById("resultDetail");
   const s = season?.schedule.find((x) => x.id === selectedRoundId);
@@ -1165,6 +1189,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   if (!rows.length) {
     el.innerHTML = `<h3>R${s.round} · ${escapeHtml(s.track)}</h3>
       <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(formatSeasonCars(season))} · ${escapeHtml(s.config || "")}</p>
+      ${renderRaceVideoLink(s)}
       <p class="muted" style="margin-top:1rem">No results uploaded yet.</p>`;
     return;
   }
@@ -1183,6 +1208,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(s.car || formatSeasonCars(season))} · ${escapeHtml(s.config || "")}</p>
     ${raceMetadata.seriesName ? `<p class="muted small">${escapeHtml(raceMetadata.seriesName)}${raceMetadata.sessionId ? ` · Session ${escapeHtml(raceMetadata.sessionId)}` : ""}</p>` : ""}
     ${eventStats.length ? `<p class="race-event-stats">${eventStats.map(escapeHtml).join(" · ")}</p>` : ""}
+    ${renderRaceVideoLink(s)}
     ${renderRaceHighlights(rows)}
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table">
       <thead><tr><th>Pos</th><th>Start</th><th>+/-</th><th>Driver</th><th>Points</th><th>Inc</th><th>Laps</th><th>Led</th><th>Best lap</th><th>Avg lap</th><th>Best N laps</th><th>Qual lap</th><th>iRacing champ pts</th><th>iRacing league pts</th><th>Car</th><th>Result</th></tr></thead>
@@ -1197,23 +1223,39 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
               r.carName.toLowerCase() !== r.carClassName.toLowerCase()
               ? r.carClassName
               : "";
+            const bestNLap = r.bestNLapTime == null
+              ? "–"
+              : `${formatLapTime(r.bestNLapTime)}${r.bestNLapCount != null ? ` / ${r.bestNLapCount} laps` : ""}`;
             return `<tr>
-          <td class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
-          <td>${r.startingPosition ?? "–"}</td>
-          <td class="${gainClass}">${r.positionsGained == null ? "–" : r.positionsGained > 0 ? `+${r.positionsGained}` : r.positionsGained}</td>
-          <td>${escapeHtml(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}</td>
-          <td>${getResultPoints(r, season.pointsScale)}</td>
-          <td>${r.incidents != null ? r.incidents : "–"}</td>
-          <td>${r.lapsCompleted ?? "–"}</td>
-          <td>${r.lapsLed ?? "–"}</td>
-          <td>${formatLapTime(r.bestLapTime)}${r.bestLapNumber != null ? `<small class="race-row-secondary">Lap ${r.bestLapNumber}</small>` : ""}</td>
-          <td>${formatLapTime(r.averageLapTime)}</td>
-          <td>${r.bestNLapTime == null ? "–" : `${formatLapTime(r.bestNLapTime)}${r.bestNLapCount != null ? ` / ${r.bestNLapCount} laps` : ""}`}</td>
-          <td>${formatLapTime(r.qualifyingLapTime)}</td>
-          <td>${r.iracingChampPoints ?? "–"}</td>
-          <td>${r.iracingLeaguePoints ?? "–"}</td>
-          <td>${escapeHtml(carName)}${carClassName ? `<small class="race-row-secondary">${escapeHtml(carClassName)}</small>` : ""}</td>
-          <td>${escapeHtml(r.finishReason || "–")}</td>
+          <td data-label="Position" class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
+          <td data-label="Start">${r.startingPosition ?? "–"}</td>
+          <td data-label="Gained / lost" class="${gainClass}">${r.positionsGained == null ? "–" : r.positionsGained > 0 ? `+${r.positionsGained}` : r.positionsGained}</td>
+          <td data-label="Driver">${escapeHtml(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}
+            <details class="result-more-stats">
+              <summary>More stats</summary>
+              <dl class="result-stats-grid">
+                <div><dt>Laps led</dt><dd>${r.lapsLed ?? "–"}</dd></div>
+                <div><dt>Average lap</dt><dd>${formatLapTime(r.averageLapTime)}</dd></div>
+                <div><dt>Best N laps</dt><dd>${escapeHtml(bestNLap)}</dd></div>
+                <div><dt>Qualifying lap</dt><dd>${formatLapTime(r.qualifyingLapTime)}</dd></div>
+                <div><dt>iRacing champ pts</dt><dd>${r.iracingChampPoints ?? "–"}</dd></div>
+                <div><dt>iRacing league pts</dt><dd>${r.iracingLeaguePoints ?? "–"}</dd></div>
+                <div><dt>Result</dt><dd>${escapeHtml(r.finishReason || "–")}</dd></div>
+              </dl>
+            </details>
+          </td>
+          <td data-label="Points">${getResultPoints(r, season.pointsScale)}</td>
+          <td data-label="Incidents">${r.incidents != null ? r.incidents : "–"}</td>
+          <td data-label="Laps">${r.lapsCompleted ?? "–"}</td>
+          <td data-label="Led">${r.lapsLed ?? "–"}</td>
+          <td data-label="Best lap">${formatLapTime(r.bestLapTime)}${r.bestLapNumber != null ? `<small class="race-row-secondary">Lap ${r.bestLapNumber}</small>` : ""}</td>
+          <td data-label="Average lap">${formatLapTime(r.averageLapTime)}</td>
+          <td data-label="Best N laps">${escapeHtml(bestNLap)}</td>
+          <td data-label="Qualifying lap">${formatLapTime(r.qualifyingLapTime)}</td>
+          <td data-label="iRacing champ pts">${r.iracingChampPoints ?? "–"}</td>
+          <td data-label="iRacing league pts">${r.iracingLeaguePoints ?? "–"}</td>
+          <td data-label="Car">${escapeHtml(carName)}${carClassName ? `<small class="race-row-secondary">${escapeHtml(carClassName)}</small>` : ""}</td>
+          <td data-label="Result">${escapeHtml(r.finishReason || "–")}</td>
         </tr>`;
           }
         )
@@ -1586,14 +1628,22 @@ function fillAdminForms() {
     `Editing ${season?.label || "no season"} · Public current season: ${data.seasonLabel || "None"}`;
   renderSeasonCars();
   const schedule = season?.schedule || [];
+  const uploadRoundSelect = document.getElementById("uploadRound");
+  const previousUploadRoundId = uploadRoundSelect.value;
   const opts = schedule
     .slice()
     .sort((a, b) => a.round - b.round)
     .map((s) => `<option value="${s.id}">R${s.round} · ${escapeHtml(s.track)} (${s.status})</option>`)
     .join("");
   const emptyOption = `<option value="">No rounds in this season</option>`;
-  document.getElementById("uploadRound").innerHTML = opts || emptyOption;
-  document.getElementById("uploadRound").disabled = !schedule.length;
+  uploadRoundSelect.innerHTML = opts || emptyOption;
+  uploadRoundSelect.disabled = !schedule.length;
+  if (schedule.some((item) => item.id === previousUploadRoundId)) {
+    uploadRoundSelect.value = previousUploadRoundId;
+  }
+  document.getElementById("raceYoutubeUrl").value =
+    schedule.find((item) => item.id === uploadRoundSelect.value)?.youtubeUrl || "";
+  document.getElementById("saveRaceYoutubeUrlBtn").disabled = !schedule.length;
   document.getElementById("editRoundSelect").innerHTML = opts || emptyOption;
   document.getElementById("editRoundSelect").disabled = !schedule.length;
   document.getElementById("saveScheduleBtn").disabled = !schedule.length;
@@ -2749,6 +2799,45 @@ document.getElementById("resetDataBtn").addEventListener("click", async () => {
     alert("Local demo data restored.");
   }
   fillAdminForms();
+});
+
+document.getElementById("uploadRound").addEventListener("change", () => {
+  const season = getAdminSeason();
+  const round = season?.schedule.find((item) => item.id === document.getElementById("uploadRound").value);
+  document.getElementById("raceYoutubeUrl").value = round?.youtubeUrl || "";
+  document.getElementById("raceYoutubeUrlStatus").textContent = "";
+  document.getElementById("raceYoutubeUrlStatus").classList.remove("error");
+});
+
+document.getElementById("saveRaceYoutubeUrlBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  const roundId = document.getElementById("uploadRound").value;
+  const round = season?.schedule.find((item) => item.id === roundId);
+  const status = document.getElementById("raceYoutubeUrlStatus");
+  status.classList.remove("error");
+  if (!round) {
+    status.classList.add("error");
+    status.textContent = "Choose a round in the selected season.";
+    return;
+  }
+  const youtubeUrl = getYoutubeUrl(document.getElementById("raceYoutubeUrl").value);
+  if (youtubeUrl === null) {
+    status.classList.add("error");
+    status.textContent = "Enter a secure YouTube link (youtube.com or youtu.be).";
+    return;
+  }
+  round.youtubeUrl = youtubeUrl;
+  status.textContent = "Saving video link…";
+  try {
+    await saveScheduleItem(round, season);
+    status.textContent = youtubeUrl ? "Race video link saved." : "Race video link removed.";
+    renderResults();
+  } catch (error) {
+    console.error("Could not save race video link", error);
+    status.classList.add("error");
+    status.textContent = `Could not save video link: ${error.message || String(error)}`;
+  }
 });
 
 document.getElementById("processUpload").addEventListener("click", async () => {
