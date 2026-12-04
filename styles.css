@@ -31,6 +31,30 @@ body {
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+label,
+button,
+.nav-link,
+.btn,
+.badge,
+.eyebrow,
+.stat-card .label,
+.next-race-label,
+.podium-medal,
+.data-table th,
+.admin-tab,
+.help-details summary {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .app-loading-screen {
@@ -590,6 +614,12 @@ main {
 #homeStandingsTable .driver-name {
   font-size: 1.05rem;
   font-weight: 600;
+}
+
+#standingsTable td[data-label="Position"],
+#homeStandingsTable td[data-label="Position"] {
+  font-size: 1.05rem;
+  font-weight: 700;
 }
 
 @media (max-width: 700px) {
