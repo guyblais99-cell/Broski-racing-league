@@ -978,7 +978,8 @@ function renderHome() {
     homeRaceHighlights.innerHTML = renderRaceHighlights(
       data.results[latestRace.id],
       "Latest race highlights",
-      `R${latestRace.round} · ${latestRace.track} · ${formatRaceDateTime(latestRace)}`
+      `R${latestRace.round} · ${latestRace.track} · ${formatRaceDateTime(latestRace)}`,
+      latestRace
     );
   } else {
     homeRaceHighlights.classList.add("hidden");
@@ -1060,7 +1061,7 @@ function getRaceLeaders(rows, metric, direction = "max") {
   return { score, rows: measured.filter(({ value }) => value === score).map(({ row }) => row) };
 }
 
-function renderRaceHighlights(rows, title = "Race highlights", subtitle = "") {
+function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", videoRound = null) {
   const highlights = [];
   const add = (label, leaders, detail) => {
     if (!leaders) return;
@@ -1083,7 +1084,10 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "") {
   return highlights.length
     ? `<section class="race-highlights" aria-label="${escapeHtml(title)}">
         <div class="race-highlights-heading">
-          <h4>${escapeHtml(title)}</h4>
+          <div class="race-highlights-title">
+            <h4>${escapeHtml(title)}</h4>
+          </div>
+          ${videoRound ? renderRaceVideoLink(videoRound) : ""}
           ${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}
         </div>
         <div class="race-highlight-grid">${highlights.join("")}</div>
@@ -1168,10 +1172,10 @@ function getYoutubeUrl(value) {
   }
 }
 
-function renderRaceVideoLink(round) {
+function renderRaceVideoLink(round, label = "Watch race on YouTube") {
   const url = getYoutubeUrl(round.youtubeUrl);
   return url
-    ? `<p class="race-video-link"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">▶ Watch race on YouTube</a></p>`
+    ? `<p class="race-video-link"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">▶ ${escapeHtml(label)}</a></p>`
     : "";
 }
 

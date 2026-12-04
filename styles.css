@@ -767,7 +767,7 @@ main {
 
 .results-layout {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -779,19 +779,32 @@ main {
   margin-top: 0;
 }
 
+.results-detail-card {
+  min-width: 0;
+}
+
 .round-list {
+  display: flex;
+  gap: 0.4rem;
   list-style: none;
-  padding: 0;
+  overflow-x: auto;
+  padding: 0 0 0.35rem;
   margin: 0;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.round-list li {
+  flex: 0 0 auto;
 }
 
 .round-list li button {
-  width: 100%;
+  width: auto;
+  white-space: nowrap;
   text-align: left;
-  background: transparent;
-  border: none;
+  border: 1px solid var(--border);
   color: var(--text);
-  padding: 0.65rem 0.5rem;
+  padding: 0.5rem 0.7rem;
   border-radius: 10px;
   cursor: pointer;
   font-family: inherit;
@@ -817,10 +830,32 @@ main {
   margin: 0 0 0.65rem;
 }
 
-.race-highlights-heading p {
-  margin: -0.3rem 0 0.7rem;
+.race-highlights-heading h4 {
+  margin: 0;
+}
+
+.race-highlights-heading > p:not(.race-video-link) {
+  flex: 0 0 100%;
+  margin: 0 0 0.7rem;
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.race-highlights-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.race-highlights-title {
+  min-width: 0;
+}
+
+.race-highlights-heading .race-video-link {
+  flex: 0 0 auto;
+  margin: 0;
 }
 
 .race-highlight-grid {
@@ -880,8 +915,49 @@ main {
   font-size: 0.72rem;
 }
 
+.results-detail-card .table-wrap {
+  overflow: visible;
+}
+
 .results-detail-card .data-table {
-  min-width: 1180px;
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  font-size: 0.82rem;
+}
+
+.results-detail-card .data-table th,
+.results-detail-card .data-table td {
+  padding: 0.55rem 0.4rem;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.results-detail-card .data-table th:nth-child(1) { width: 5%; }
+.results-detail-card .data-table th:nth-child(2) { width: 6%; }
+.results-detail-card .data-table th:nth-child(3) { width: 8%; }
+.results-detail-card .data-table th:nth-child(4) { width: 24%; }
+.results-detail-card .data-table th:nth-child(5) { width: 8%; }
+.results-detail-card .data-table th:nth-child(6) { width: 8%; }
+.results-detail-card .data-table th:nth-child(7) { width: 7%; }
+.results-detail-card .data-table th:nth-child(9) { width: 15%; }
+.results-detail-card .data-table th:nth-child(15) { width: 19%; }
+
+.results-detail-card .data-table th:nth-child(8),
+.results-detail-card .data-table th:nth-child(10),
+.results-detail-card .data-table th:nth-child(11),
+.results-detail-card .data-table th:nth-child(12),
+.results-detail-card .data-table th:nth-child(13),
+.results-detail-card .data-table th:nth-child(14),
+.results-detail-card .data-table th:nth-child(16),
+.results-detail-card .data-table td:nth-child(8),
+.results-detail-card .data-table td:nth-child(10),
+.results-detail-card .data-table td:nth-child(11),
+.results-detail-card .data-table td:nth-child(12),
+.results-detail-card .data-table td:nth-child(13),
+.results-detail-card .data-table td:nth-child(14),
+.results-detail-card .data-table td:nth-child(16) {
+  display: none;
 }
 
 .race-video-link {
@@ -915,7 +991,38 @@ main {
 }
 
 .result-more-stats {
-  display: none;
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.76rem;
+  font-weight: 400;
+}
+
+.result-more-stats summary {
+  color: var(--accent-2);
+  cursor: pointer;
+}
+
+.result-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem 0.7rem;
+  margin: 0.55rem 0 0;
+}
+
+.result-stats-grid div {
+  min-width: 0;
+}
+
+.result-stats-grid dt {
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 500;
+  text-transform: uppercase;
+}
+
+.result-stats-grid dd {
+  margin: 0.1rem 0 0;
+  overflow-wrap: anywhere;
 }
 
 .race-gain {
@@ -1558,26 +1665,6 @@ code {
 @media (max-width: 900px) {
   .results-list-card {
     padding: 0.9rem;
-  }
-
-  .round-list {
-    display: flex;
-    gap: 0.4rem;
-    overflow-x: auto;
-    padding-bottom: 0.35rem;
-    overscroll-behavior-x: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .round-list li {
-    flex: 0 0 auto;
-  }
-
-  .round-list li button {
-    width: auto;
-    white-space: nowrap;
-    border: 1px solid var(--border);
-    padding: 0.5rem 0.7rem;
   }
 
   .results-detail-card {
