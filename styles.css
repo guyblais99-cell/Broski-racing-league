@@ -248,6 +248,118 @@ main {
   margin-bottom: 1.5rem;
 }
 
+.season-finale-content {
+  margin-bottom: 1.5rem;
+  padding: 1.5rem;
+  border: 1px solid rgba(255, 215, 0, 0.55);
+  border-radius: var(--radius);
+  background: linear-gradient(145deg, rgba(255, 215, 0, 0.12), var(--bg-card) 58%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.season-finale-heading {
+  margin-bottom: 1.25rem;
+  text-align: center;
+}
+
+.season-finale-heading h2 {
+  margin: 0.35rem 0;
+  color: #ffd700;
+  font-family: var(--display);
+  font-size: clamp(1.45rem, 3vw, 2rem);
+}
+
+.season-finale-heading > p:last-child {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+}
+
+.season-finale-podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  max-width: 860px;
+  margin: 0 auto 1.5rem;
+}
+
+.season-finale-place {
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 1rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(18, 23, 31, 0.8);
+  text-align: center;
+}
+
+.season-finale-place > span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.season-finale-place .driver-identity {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.season-finale-place .driver-name {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.season-finale-place.place-1 {
+  border-color: rgba(255, 215, 0, 0.7);
+  background: rgba(255, 215, 0, 0.1);
+}
+
+.season-finale-place.place-1 > span {
+  color: #ffd700;
+}
+
+.season-finale-place.place-2 {
+  border-color: rgba(192, 192, 192, 0.5);
+}
+
+.season-finale-place.place-3 {
+  border-color: rgba(205, 127, 50, 0.55);
+}
+
+.season-finale-content > h3 {
+  margin: 0 0 0.75rem;
+  text-align: center;
+}
+
+.season-finale-highlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.65rem;
+}
+
+.season-finale-stat {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.season-finale-stat span,
+.season-finale-stat small {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.season-finale-stat strong {
+  overflow-wrap: anywhere;
+}
+
 .home-season-eyebrow {
   margin-bottom: 0.75rem;
 }
@@ -887,6 +999,19 @@ main {
   margin: 0;
 }
 
+.race-highlights-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.race-highlights-actions .see-race-results {
+  white-space: nowrap;
+  text-decoration: none;
+}
+
 .race-highlight-grid {
   display: flex;
   gap: 0.6rem;
@@ -1263,6 +1388,54 @@ textarea {
   align-items: start;
 }
 
+.admin-tab-panel[data-admin-panel="events"] .admin-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.season-setup-card > .season-card-heading {
+  margin-bottom: 0.65rem;
+}
+
+.season-setup-card .season-card-heading h3,
+.season-setup-card .season-card-heading .btn {
+  margin-bottom: 0;
+}
+
+.season-setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 1.25rem;
+}
+
+.season-setup-group {
+  min-width: 0;
+}
+
+.season-setup-group h4 {
+  margin: 0 0 0.5rem;
+}
+
+.season-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.season-setup-restore {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.season-setup-restore p {
+  margin: 0;
+}
+
 .admin-grid .full-width {
   grid-column: 1 / -1;
 }
@@ -1633,6 +1806,16 @@ code {
     grid-template-columns: 1fr;
   }
 
+  .admin-tab-panel[data-admin-panel="events"] .admin-grid,
+  .season-setup-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .season-setup-restore {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
   .stats-row {
     grid-template-columns: 1fr 1fr;
   }
@@ -1663,6 +1846,18 @@ code {
 }
 
 @media (max-width: 520px) {
+  .season-finale-content {
+    padding: 1rem;
+  }
+
+  .season-finale-podium {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .season-finale-place.place-1 {
+    grid-column: 1 / -1;
+  }
+
   .stats-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.45rem;

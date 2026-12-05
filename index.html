@@ -55,6 +55,7 @@
     <!-- HOME -->
     <section id="home" class="section active">
       <div id="dailyMessageCard" class="card daily-message-card hidden"></div>
+      <div id="seasonFinale" class="hidden"></div>
       <p class="eyebrow home-season-eyebrow" id="seasonEyebrow">Season 2025–26</p>
       <div class="home-top-grid">
         <div class="card podium-section">
@@ -418,48 +419,56 @@
         <div class="admin-tab-panel" data-admin-panel="events">
           <p class="active-season-context">Editing selected season: <strong id="eventActiveSeasonLabel"></strong></p>
           <div class="admin-grid">
-            <div class="card">
+            <div class="card full-width season-setup-card">
               <div class="season-card-heading">
                 <h3>Season setup</h3>
                 <button type="button" class="btn small ghost" id="addSeasonBtn">Add season</button>
               </div>
-              <details id="seasonSetupDetails">
-                <summary id="seasonSetupSummary">Create a season and set weekly timing</summary>
-                <p class="muted small">Enter a season label to add a new season, or leave it blank to update timing for the selected season. Rounds repeat every 7 days.</p>
-                <div class="form-row">
-                  <label for="newSeasonLabel">Season label</label>
-                  <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" />
-                </div>
-                <div class="form-row">
-                  <label for="seasonFirstRaceDate">First race date</label>
-                  <div class="picker-control">
-                    <input type="date" id="seasonFirstRaceDate" />
-                    <button type="button" class="btn small ghost" aria-label="Open first race date calendar">Calendar</button>
+              <div class="season-setup-grid">
+                <div class="season-setup-group">
+                  <h4>Selected season</h4>
+                  <p class="muted small" id="editSeasonContext"></p>
+                  <div class="form-row">
+                    <label for="editSeasonLabel">Season name</label>
+                    <input type="text" id="editSeasonLabel" maxlength="80" />
                   </div>
-                </div>
-                <div class="form-row">
-                  <label for="seasonRaceTime">Start time (your local time)</label>
-                  <div class="picker-control">
-                    <input type="time" id="seasonRaceTime" />
-                    <button type="button" class="btn small ghost" aria-label="Open season start time clock">Clock</button>
+                  <div class="season-setup-actions">
+                    <button type="button" class="btn primary" id="saveSelectedSeasonBtn">Save season name</button>
+                    <button type="button" class="btn danger" id="deleteSelectedSeasonBtn">Delete selected season</button>
                   </div>
+                  <p class="muted small">Deleting a season permanently removes its rounds and results. If it is the public current season, the newest remaining season becomes current; deleting the last season leaves no current season.</p>
                 </div>
-                <p class="muted small" id="seasonTimezoneHint"></p>
-                <button type="button" class="btn primary" id="createSeasonBtn">Save selected season timing</button>
-              </details>
-              <p class="muted small">Restore the built-in sample season as a separate season and make it current. Existing seasons are kept.</p>
-              <button type="button" class="btn ghost" id="restoreDemoSeasonBtn">Restore original demo season</button>
-            </div>
-            <div class="card">
-              <h3>Edit or delete selected season</h3>
-              <p class="muted small" id="editSeasonContext"></p>
-              <div class="form-row">
-                <label for="editSeasonLabel">Season name</label>
-                <input type="text" id="editSeasonLabel" maxlength="80" />
+                <div class="season-setup-group">
+                  <details id="seasonSetupDetails">
+                    <summary id="seasonSetupSummary">Create a season and set weekly timing</summary>
+                    <p class="muted small">Enter a season label to add a new season, or leave it blank to update timing for the selected season. Rounds repeat every 7 days.</p>
+                    <div class="form-row">
+                      <label for="newSeasonLabel">Season label</label>
+                      <input type="text" id="newSeasonLabel" maxlength="80" placeholder="2026 Season" />
+                    </div>
+                    <div class="form-row">
+                      <label for="seasonFirstRaceDate">First race date</label>
+                      <div class="picker-control">
+                        <input type="date" id="seasonFirstRaceDate" />
+                        <button type="button" class="btn small ghost" aria-label="Open first race date calendar">Calendar</button>
+                      </div>
+                    </div>
+                    <div class="form-row">
+                      <label for="seasonRaceTime">Start time (your local time)</label>
+                      <div class="picker-control">
+                        <input type="time" id="seasonRaceTime" />
+                        <button type="button" class="btn small ghost" aria-label="Open season start time clock">Clock</button>
+                      </div>
+                    </div>
+                    <p class="muted small" id="seasonTimezoneHint"></p>
+                    <button type="button" class="btn primary" id="createSeasonBtn">Save selected season timing</button>
+                  </details>
+                </div>
               </div>
-              <button type="button" class="btn primary" id="saveSelectedSeasonBtn">Save season name</button>
-              <button type="button" class="btn danger" id="deleteSelectedSeasonBtn">Delete selected season</button>
-              <p class="muted small">Deleting a season permanently removes its rounds and results. If it is the public current season, the newest remaining season becomes current; deleting the last season leaves no current season.</p>
+              <div class="season-setup-restore">
+                <p class="muted small">Restore the built-in sample season as a separate season and make it current. Existing seasons are kept.</p>
+                <button type="button" class="btn ghost" id="restoreDemoSeasonBtn">Restore original demo season</button>
+              </div>
             </div>
             <div class="card">
               <h3>Season cars</h3>

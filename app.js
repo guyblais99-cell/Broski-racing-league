@@ -761,27 +761,38 @@ function getResultPoints(result, scale = defaultData.pointsScale) {
   return scale[result.position - 1] || 0;
 }
 
+function getIRatingFromRow(row) {
+  const raw = row.newiRating ?? row.new_irating ?? row.new_i_rating ??
+    row.irating ?? row.iRating ?? row.oldiRating ?? row.old_irating ?? row.old_i_rating;
+  if (raw == null || raw === "") return null;
+  const rating = Number(raw);
+  return Number.isFinite(rating) && rating >= 0 ? rating : null;
+}
+
 function computeStandings(season = data) {
   const scale = season.pointsScale || defaultData.pointsScale;
   const drops = Number(season.drops) || 0;
   const results = season.results || {};
   const scheduledRoundIds = (season.schedule || [])
+    .slice()
+    .sort((a, b) => Number(a.round) - Number(b.round))
     .map((round) => round.id)
     .filter((id) => id != null)
     .map(String);
   const roundIds = scheduledRoundIds.length ? scheduledRoundIds : Object.keys(results);
-  const scheduledRoundIdSet = new Set(roundIds);
   const map = new Map();
-  Object.entries(results).forEach(([roundId, rows]) => {
-    if (scheduledRoundIds.length && !scheduledRoundIdSet.has(roundId)) return;
+  roundIds.forEach((roundId) => {
+    const rows = results[roundId];
     if (!Array.isArray(rows)) return;
     rows.forEach((r) => {
       if (!map.has(r.name)) {
-        map.set(r.name, { name: r.name, pointsByRound: new Map(), wins: 0, podiums: 0, starts: 0, best: 99 });
+        map.set(r.name, { name: r.name, pointsByRound: new Map(), wins: 0, podiums: 0, starts: 0, best: 99, irating: null });
       }
       const d = map.get(r.name);
       const pts = getResultPoints(r, scale);
       d.pointsByRound.set(roundId, pts);
+      const irating = getIRatingFromRow(r);
+      if (irating != null) d.irating = irating;
       if (!d.countryCode && /^[A-Z]{2}$/.test(String(r.countryCode || "").trim().toUpperCase())) {
         d.countryCode = String(r.countryCode).trim().toUpperCase();
       }
@@ -805,10 +816,86 @@ function computeStandings(season = data) {
         wins: d.wins,
         podiums: d.podiums,
         starts: d.starts,
-        best: d.best === 99 ? "–" : d.best
+        best: d.best === 99 ? "–" : d.best,
+        irating: d.irating
       };
     })
     .sort((a, b) => b.points - a.points || b.wins - a.wins || a.best - b.best);
+}
+
+function renderSeasonFinaleMarkup(season = data) {
+  const rounds = (season.schedule || []).filter((round) => round.status !== "cancelled");
+  if (!rounds.length || rounds.some((round) => !Array.isArray(season.results?.[round.id]) || !season.results[round.id].length)) {
+    return "";
+  }
+  const standings = computeStandings(season);
+  if (!standings.length) return "";
+
+  const totals = new Map();
+  rounds.forEach((round) => {
+    season.results[round.id].forEach((row) => {
+      if (!row.name) return;
+      if (!totals.has(row.name)) {
+        totals.set(row.name, {
+          name: row.name,
+          wins: 0,
+          podiums: 0,
+          positionsGained: 0,
+          hasPositionData: false,
+          incidents: 0,
+          hasIncidentData: false
+        });
+      }
+      const driver = totals.get(row.name);
+      if (row.position === 1) driver.wins += 1;
+      if (row.position >= 1 && row.position <= 3) driver.podiums += 1;
+      if (row.positionsGained != null && Number.isFinite(Number(row.positionsGained))) {
+        driver.positionsGained += Number(row.positionsGained);
+        driver.hasPositionData = true;
+      }
+      if (row.incidents != null && Number.isFinite(Number(row.incidents))) {
+        driver.incidents += Number(row.incidents);
+        driver.hasIncidentData = true;
+      }
+    });
+  });
+
+  const seasonHighlight = (label, key, detail, hasData = () => true) => {
+    const drivers = [...totals.values()].filter((driver) => hasData(driver));
+    if (!drivers.length) return "";
+    const score = Math.max(...drivers.map((driver) => driver[key]));
+    const names = drivers.filter((driver) => driver[key] === score).map((driver) => escapeHtml(driver.name)).join(", ");
+    return `<article class="season-finale-stat">
+      <span>${escapeHtml(label)}</span>
+      <strong>${names}</strong>
+      <small>${escapeHtml(detail(score))}</small>
+    </article>`;
+  };
+  const highlights = [
+    seasonHighlight("Most race wins", "wins", (score) => `${score} wins`),
+    seasonHighlight("Most podium finishes", "podiums", (score) => `${score} podiums`),
+    seasonHighlight("Most positions gained", "positionsGained", (score) => `${score > 0 ? "+" : ""}${score} net places`, (driver) => driver.hasPositionData),
+    seasonHighlight("Most incidents", "incidents", (score) => `${score} incidents`, (driver) => driver.hasIncidentData)
+  ].filter(Boolean).join("");
+  const podium = standings.slice(0, 3).map((driver, index) => {
+    const place = ["Champion", "2nd place", "3rd place"][index];
+    return `<article class="season-finale-place place-${index + 1}">
+      <span>${place}</span>
+      <div>${renderDriverName(driver.name, driver.countryCode)}</div>
+      <strong>${driver.points.toLocaleString()} points</strong>
+    </article>`;
+  }).join("");
+  const champion = standings[0];
+  return `<section class="season-finale-content" aria-labelledby="seasonFinaleTitle">
+    <header class="season-finale-heading">
+      <p class="eyebrow">Season complete</p>
+      <h2 id="seasonFinaleTitle">${escapeHtml(season.label || "Season")} · Final podium</h2>
+      <p>Congratulations to ${renderDriverName(champion.name, champion.countryCode)} for winning the championship!</p>
+    </header>
+    <div class="season-finale-podium">${podium}</div>
+    <h3>Season highlights</h3>
+    <div class="season-finale-highlights">${highlights}</div>
+  </section>`;
 }
 
 function escapeHtml(str) {
@@ -959,6 +1046,12 @@ function renderHome() {
   } else {
     card.innerHTML = `<h3>Season complete</h3><div class="meta">No upcoming rounds</div>`;
   }
+  const seasonFinale = renderSeasonFinaleMarkup(data);
+  const seasonFinaleCard = document.getElementById("seasonFinale");
+  seasonFinaleCard.innerHTML = seasonFinale;
+  seasonFinaleCard.classList.toggle("hidden", !seasonFinale);
+  document.querySelector(".home-top-grid").classList.toggle("hidden", Boolean(seasonFinale));
+  document.getElementById("quickStats").classList.toggle("hidden", Boolean(seasonFinale));
   const standings = computeStandings();
   const completed = data.schedule.filter((s) => s.status === "completed").length;
   const leader = standings[0];
@@ -1042,6 +1135,23 @@ function renderStandings() {
 
 let selectedRoundId = null;
 
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const link = event.target.closest(".see-race-results");
+  if (!(link instanceof HTMLAnchorElement)) return;
+  const season = getSeasonById(link.dataset.seasonId);
+  const round = season?.schedule.find((item) => item.id === link.dataset.roundId);
+  if (!season || !round) {
+    console.error("Could not open the selected race results: the season or round is missing.");
+    return;
+  }
+  selectedSeasonId = season.id;
+  selectedRoundId = round.id;
+  document.getElementById("standingsSeasonSelect").value = season.id;
+  document.getElementById("resultsSeasonSelect").value = season.id;
+  renderResults();
+});
+
 function formatLapTime(value) {
   const lapTime = Number(value);
   if (!Number.isFinite(lapTime) || lapTime <= 0) return "–";
@@ -1088,13 +1198,16 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", vi
   add("Most incidents", getRaceLeaders(rows, (row) => row.incidents), (score) => `${score} incidents`);
   add("Fastest lap", getRaceLeaders(rows, (row) => row.bestLapTime, "min"), formatLapTime);
   add("Fewest incidents", getRaceLeaders(rows, (row) => row.incidents, "min"), (score) => `${score} incidents`);
+  const headingActions = isHome
+    ? `<div class="race-highlights-actions">${renderSeeResultsLink(videoRound)}${videoRound ? renderRaceVideoLink(videoRound) : ""}</div>`
+    : videoRound ? renderRaceVideoLink(videoRound) : "";
   return highlights.length
     ? `<section class="race-highlights" aria-label="${escapeHtml(title)}">
         <div class="race-highlights-heading">
           <div class="race-highlights-title">
             <h4>${escapeHtml(title)}</h4>
           </div>
-          ${videoRound ? renderRaceVideoLink(videoRound) : ""}
+          ${headingActions}
           ${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}
         </div>
         <div class="race-highlight-grid">${highlights.join("")}</div>
@@ -1184,6 +1297,13 @@ function renderRaceVideoLink(round, label = "Watch race on YouTube") {
   return url
     ? `<p class="race-video-link"><a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">▶ ${escapeHtml(label)}</a></p>`
     : "";
+}
+
+function renderSeeResultsLink(round) {
+  const seasonId = data.activeSeasonId || selectedSeasonId;
+  if (!round?.id || !seasonId) return "";
+  return `<a class="btn small ghost see-race-results" href="#results" data-section="results"
+    data-season-id="${escapeHtml(seasonId)}" data-round-id="${escapeHtml(round.id)}">See race results</a>`;
 }
 
 function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
@@ -1309,6 +1429,7 @@ function renderDrivers() {
       <div class="stat-line"><span>Wins</span><span>${d.wins}</span></div>
       <div class="stat-line"><span>Podiums</span><span>${d.podiums}</span></div>
       <div class="stat-line"><span>Starts</span><span>${d.starts}</span></div>
+      <div class="stat-line"><span>iRating</span><span>${d.irating == null ? "–" : d.irating.toLocaleString()}</span></div>
       <div class="stat-line"><span>Best finish</span><span>${d.best}</span></div>
     </div>`
     )
@@ -1883,6 +2004,7 @@ function normalizeResults(raw, season = getAdminSeason()) {
         carClassName: String(row.car_class_name || row.carClassName || "").trim(),
         finishReason: String(row.reason_out || row.finishReason || "").trim(),
         countryCode: String(row.country_code || row.countryCode || "").trim(),
+        irating: getIRatingFromRow(row),
         iracingChampPoints,
         iracingLeaguePoints
       };
