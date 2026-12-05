@@ -769,6 +769,28 @@ function getIRatingFromRow(row) {
   return Number.isFinite(rating) && rating >= 0 ? rating : null;
 }
 
+function getStartingIRatingFromRow(row) {
+  const raw = row.startingIRating ?? row.starting_irating ??
+    row.oldiRating ?? row.old_irating ?? row.old_i_rating ??
+    row.irating ?? row.iRating ?? row.newiRating ?? row.new_irating ?? row.new_i_rating;
+  if (raw == null || raw === "") return null;
+  const rating = Number(raw);
+  return Number.isFinite(rating) && rating >= 0 ? rating : null;
+}
+
+function getSeasonAverageSoF(season) {
+  const raceSoFs = (season.schedule || [])
+    .filter((round) => round.status === "completed")
+    .map((round) => (season.results?.[round.id] || [])
+      .map(getStartingIRatingFromRow)
+      .filter((rating) => rating != null))
+    .filter((ratings) => ratings.length)
+    .map((ratings) => ratings.reduce((total, rating) => total + rating, 0) / ratings.length);
+  return raceSoFs.length
+    ? raceSoFs.reduce((total, sof) => total + sof, 0) / raceSoFs.length
+    : null;
+}
+
 function computeStandings(season = data) {
   const scale = season.pointsScale || defaultData.pointsScale;
   const drops = Number(season.drops) || 0;
@@ -1054,7 +1076,7 @@ function renderHome() {
   document.getElementById("quickStats").classList.toggle("hidden", Boolean(seasonFinale));
   const standings = computeStandings();
   const completed = data.schedule.filter((s) => s.status === "completed").length;
-  const leader = standings[0];
+  const averageSoF = getSeasonAverageSoF(data);
   const latestRace = data.schedule
     .filter((race) => data.results?.[race.id]?.length)
     .slice()
@@ -1082,7 +1104,10 @@ function renderHome() {
   document.getElementById("quickStats").innerHTML = `
     <div class="stat-card"><div class="label">Rounds done</div><div class="value">${completed}/${data.schedule.length}</div></div>
     <div class="stat-card"><div class="label">Drivers</div><div class="value">${standings.length}</div></div>
-    <div class="stat-card"><div class="label">Leader</div><div class="value stat-name">${leader ? escapeHtml(leader.name.split(" ")[0]) : "–"}</div></div>`;
+    <div class="stat-card" title="Average strength of field across completed races">
+      <div class="label">Avg. SoF</div>
+      <div class="value">${averageSoF == null ? "–" : Math.round(averageSoF).toLocaleString()}</div>
+    </div>`;
   document.querySelector(".logo-title").textContent = (data.leagueName || "Broski Racing League")
     .split(" ")
     .slice(0, 2)
@@ -2004,6 +2029,7 @@ function normalizeResults(raw, season = getAdminSeason()) {
         carClassName: String(row.car_class_name || row.carClassName || "").trim(),
         finishReason: String(row.reason_out || row.finishReason || "").trim(),
         countryCode: String(row.country_code || row.countryCode || "").trim(),
+        startingIRating: getStartingIRatingFromRow(row),
         irating: getIRatingFromRow(row),
         iracingChampPoints,
         iracingLeaguePoints
