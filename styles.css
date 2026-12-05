@@ -881,6 +881,14 @@ main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
+  min-width: 0;
+}
+
+.results-layout > .card,
+#resultDetail {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .results-list-card .season-picker {
@@ -1070,11 +1078,13 @@ main {
 }
 
 .results-detail-card .table-wrap {
-  overflow: visible;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .results-detail-card .data-table {
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   table-layout: fixed;
   font-size: 0.82rem;
@@ -1897,11 +1907,14 @@ code {
   }
 
   .results-detail-card .table-wrap {
-    overflow: visible;
+    max-width: 100%;
+    overflow-x: auto;
   }
 
   .results-detail-card .data-table {
     display: block;
+    width: 100%;
+    max-width: 100%;
     min-width: 0;
     font-size: 0.85rem;
   }
