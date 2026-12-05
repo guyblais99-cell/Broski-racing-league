@@ -1079,7 +1079,7 @@ main {
 
 .results-detail-card .table-wrap {
   max-width: 100%;
-  overflow-x: auto;
+  overflow-x: clip;
 }
 
 .results-detail-card .data-table {
@@ -1095,6 +1095,13 @@ main {
   padding: 0.55rem 0.4rem;
   overflow-wrap: anywhere;
   vertical-align: top;
+}
+
+.results-detail-card .data-table thead th {
+  position: sticky;
+  top: 4.5rem;
+  z-index: 10;
+  background: var(--bg-card);
 }
 
 .results-detail-card .data-table th:nth-child(1) { width: 5%; }
@@ -1908,7 +1915,7 @@ code {
 
   .results-detail-card .table-wrap {
     max-width: 100%;
-    overflow-x: auto;
+    overflow-x: clip;
   }
 
   .results-detail-card .data-table {
