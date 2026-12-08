@@ -394,6 +394,18 @@ main {
   justify-content: center;
 }
 
+.hero-card#nextRaceHeroCard {
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.hero-card#nextRaceHeroCard:hover,
+.hero-card#nextRaceHeroCard:focus-visible {
+  border-color: rgba(255, 138, 61, 0.75);
+  transform: translateY(-1px);
+  outline: none;
+}
+
 .home-next-race {
   display: flex;
   flex-direction: column;

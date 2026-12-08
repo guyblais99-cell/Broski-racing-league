@@ -1062,6 +1062,7 @@ function renderHome() {
     card.innerHTML = `<h3>R${upcoming.round} · ${escapeHtml(upcoming.track)}</h3>
       <div class="meta">${escapeHtml(upcoming.config || "")}</div>
       <div class="meta">${formatRaceDateTime(upcoming)}</div>
+      <div class="meta"><strong>Car:</strong> ${escapeHtml(upcoming.car || formatSeasonCars(data))}</div>
       <div style="margin-top:0.75rem"><span class="badge upcoming">Upcoming</span></div>`;
   } else if (data.activeSeasonId === null) {
     card.innerHTML = `<h3>No current season</h3><div class="meta">Add a season and make it current in Admin</div>`;
@@ -1128,7 +1129,7 @@ function renderSchedule() {
       <td data-label="Track"><div class="schedule-track-details">
         <strong>${escapeHtml(s.track)}</strong><span>${escapeHtml(s.config || "")}</span>
       </div></td>
-      <td data-label="Cars">${escapeHtml(formatSeasonCars(data))}</td>
+      <td data-label="Cars">${escapeHtml(s.car || formatSeasonCars(data))}</td>
       <td data-label="Status"><span class="badge ${s.status}">${s.status}</span></td>
     </tr>`
     )
@@ -2859,6 +2860,12 @@ document.querySelectorAll("[data-section]").forEach((el) => {
     const id = el.getAttribute("data-section");
     if (id) showSection(id, true);
   });
+});
+document.getElementByById("nextRaceHeroCard").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    showSection("schedule", true);
+  }
 });
 document.getElementById("mobileToggle").addEventListener("click", () => {
   document.getElementById("mainNav").classList.toggle("open");
