@@ -15,11 +15,6 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@600;700&display=swap" rel="stylesheet" />
-  <script>
-    window.setTimeout(() => {
-      document.getElementById("appLoadingScreen")?.classList.add("hidden");
-    }, 8000);
-  </script>
 </head>
 <body>
   <div class="app-loading-screen" id="appLoadingScreen" role="status" aria-live="polite">
@@ -93,7 +88,7 @@
           </div>
         </div>
         <div class="home-next-race">
-          <div class="hero-card" id="nextRaceHeroCard" data-section="schedule" role="link" tabindex="0" aria-label="View race schedule">
+          <div class="hero-card">
             <div class="next-race-label">Next Race</div>
             <div id="nextRaceCard" class="next-race-body">
               <div class="loading">Loading…</div>
@@ -307,16 +302,13 @@
         <h1>About Broski Racing League</h1>
       </div>
       <div class="card">
-        <p>Looking for clean, competitive racing without needing to drop a fortune on tracks and cars? Come join <strong>Broski Racing League</strong>!</p>
-        <p>We’re building a laid-back, competitive community focused on good, respectful side-by-side racing. Whether you're a seasoned sim vet or still working your way up the license ladder, if you race clean and want to have a good time, you’ll fit right in.</p>
-
-        <h2>What We’re About:</h2>
-        <ul>
-          <li><strong>100% Base Content:</strong> All races use included iRacing cars and tracks. Zero extra content purchases required to run the full season.</li>
-          <li><strong>Casual Competition:</strong> We take racing cleanly seriously, without taking ourselves too seriously. Great for drivers who want a structured league.</li>
-          <li><strong>No Discord Required:</strong> Everything runs straight through our custom league web app—including standings, schedules, race results, and <strong>built-in Group chat</strong>.</li>
-          <li><strong>Free Livery Studio:</strong> Want to stand out on track? League members get free access to our custom livery studio tool to easily create and export liveries for Trading Paints.</li>
-        </ul>
+        <h2>Clean racing. Hard competition. Good people.</h2>
+        <p class="muted">Broski Racing League is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required.</p>
+      </div>
+      <div class="card home-results-info">
+        <h2>How results work</h2>
+        <p class="muted">After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site.</p>
+        <p class="muted small">Future option: authenticated server-side pull from the iRacing Data API once credentials and a small backend are in place.</p>
       </div>
     </section>
 
