@@ -3,7 +3,7 @@ import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./fireba
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
 let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
-let query, orderBy, where, limit, startAfter, deleteDoc, writeBatch, serverTimestamp, runTransaction;
+let query, orderBy, where, limit, startAfter, deleteDoc, writeBatch, serverTimestamp, runTransaction, updateDoc, increment;
 
 const LOCAL_KEY = "broski_league_data_v1";
 const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";

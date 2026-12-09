@@ -2523,3 +2523,8 @@ input[readonly] {
   background: rgba(56, 140, 255, 0.15);
   color: #7cb4ff;
 }
+
+.trading-paints-card a {
+  color: var(--accent-2);
+  font-weight: 600;
+}
