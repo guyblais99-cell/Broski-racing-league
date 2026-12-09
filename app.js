@@ -2795,11 +2795,13 @@ function getSafeExternalUrl(value) {
 }
 
 function renderLiveryStudioLink() {
-  const link = document.getElementById("liveryStudioLink");
-  if (!link) return;
   const url = getSafeExternalUrl(data.liveryStudioUrl);
-  link.classList.toggle("hidden", !url);
-  link.href = url || "#";
+  document.getElementById("liveryStudioLink").classList.toggle("hidden", !url);
+  document.getElementById("liveryAvailable").classList.toggle("hidden", !url);
+  document.getElementById("liveryUnavailable").classList.toggle("hidden", !!url);
+  document.getElementById("liveryOpenBtn").href = url || "#";
+  document.getElementById("liveryUrlField").value = url || "";
+  document.getElementById("liveryCopyStatus").textContent = "";
 }
 
 function refreshAll() {
@@ -3344,48 +3346,25 @@ document.getElementById("dailyMessageIsPoll").addEventListener("change", (event)
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !event.target.checked);
 });
 
-// On Android, links like gemini.google.com get handed to the installed app.
-// An intent URL aimed at Chrome keeps it in the browser; if Chrome isn't
-// installed, Android falls back to opening the normal link.
-function getAndroidBrowserIntentUrl(value) {
-  const url = getSafeExternalUrl(value);
-  if (!url) return null;
-  const parsed = new URL(url);
-  const scheme = parsed.protocol.replace(":", "");
-  return `intent://${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}` +
-    `#Intent;scheme=${scheme};package=com.android.chrome;` +
-    `S.browser_fallback_url=${encodeURIComponent(url)};end`;
-}
-
-function isIOSDevice() {
-  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-}
-
-document.getElementById("liveryStudioLink").addEventListener("click", (event) => {
-  document.getElementById("mainNav").classList.remove("open");
+document.getElementById("liveryCopyBtn").addEventListener("click", async () => {
+  const field = document.getElementById("liveryUrlField");
+  const status = document.getElementById("liveryCopyStatus");
   const url = getSafeExternalUrl(data.liveryStudioUrl);
   if (!url) return;
-  if (/Android/i.test(navigator.userAgent)) {
-    event.preventDefault();
-    window.location.href = getAndroidBrowserIntentUrl(url);
-    return;
-  }
-  if (isIOSDevice()) {
-    // iOS hands tapped links to installed apps (universal links), but usually
-    // not a page that a script sends to the link. Open a blank tab during the
-    // tap, then point it at the link so it stays in the browser.
-    event.preventDefault();
-    const tab = window.open("", "_blank");
-    if (tab) {
-      tab.opener = null;
-      tab.location.href = url;
-    } else {
-      window.location.href = url;
-    }
+  try {
+    await navigator.clipboard.writeText(url);
+    status.textContent = "Link copied. Paste it into your browser's address bar.";
+  } catch {
+    // Clipboard API unavailable (e.g. not HTTPS): select the text so it can be copied by hand.
+    field.focus();
+    field.select();
+    const copied = document.execCommand?.("copy");
+    status.textContent = copied
+      ? "Link copied. Paste it into your browser's address bar."
+      : "Press and hold the link above, then choose Copy.";
   }
 });
-document.querySelectorAll(".nav-link:not(.nav-external)").forEach((a) => {
+document.querySelectorAll(".nav-link").forEach((a) => {
   a.addEventListener("click", (e) => {
     e.preventDefault();
     showSection(a.dataset.section, true);

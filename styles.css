@@ -2412,3 +2412,34 @@ input[readonly] {
 #adminVerifyBox .btn-row {
   margin-top: 0.75rem;
 }
+
+.livery-card {
+  max-width: 560px;
+}
+
+.livery-open-btn {
+  width: 100%;
+  padding-top: 0.8rem;
+  padding-bottom: 0.8rem;
+  font-size: 1rem;
+}
+
+.livery-copy-row {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.livery-copy-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.livery-tip {
+  margin: 1rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: rgba(255, 138, 61, 0.1);
+  border: 1px solid rgba(255, 138, 61, 0.35);
+  line-height: 1.45;
+}

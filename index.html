@@ -129,7 +129,7 @@
         <a href="#drivers" class="nav-link" data-section="drivers">Drivers</a>
         <a href="#hub" class="nav-link" data-section="hub">Group Chat <span id="hubUnreadBadge" class="hub-unread-badge" hidden></span></a>
         <a href="#about" class="nav-link" data-section="about">About</a>
-        <a href="#" class="nav-link nav-external hidden" id="liveryStudioLink" target="_blank" rel="noopener noreferrer">AI Livery Studio ↗</a>
+        <a href="#livery" class="nav-link hidden" id="liveryStudioLink" data-section="livery">AI Livery Studio</a>
         <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
         <div class="nav-account" id="navAccount"></div>
       </nav>
@@ -387,6 +387,25 @@
     </section>
 
     <!-- ABOUT -->
+    <section id="livery" class="section">
+      <div class="section-head">
+        <h1>AI Livery Studio</h1>
+        <p class="muted">Design your car's livery with AI.</p>
+      </div>
+      <div class="card livery-card">
+        <div id="liveryAvailable">
+          <a class="btn primary livery-open-btn" id="liveryOpenBtn" href="#" target="_blank" rel="noopener noreferrer">Open AI Livery Studio ↗</a>
+          <div class="livery-copy-row">
+            <input type="text" id="liveryUrlField" readonly aria-label="AI Livery Studio link" />
+            <button type="button" class="btn ghost" id="liveryCopyBtn">Copy link</button>
+          </div>
+          <p class="muted small" id="liveryCopyStatus" role="status" aria-live="polite"></p>
+          <p class="livery-tip small">📱 <strong>On your phone, did it open the Gemini app instead?</strong> Tap <strong>Copy link</strong>, open your web browser (Chrome or Safari), and paste the link into the address bar.</p>
+        </div>
+        <p class="muted" id="liveryUnavailable">The AI Livery Studio link hasn't been set up yet.</p>
+      </div>
+    </section>
+
     <section id="about" class="section">
       <div class="section-head">
         <h1>About Broski Racing League</h1>
