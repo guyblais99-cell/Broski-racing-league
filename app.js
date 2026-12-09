@@ -1,12 +1,14 @@
 import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./firebase-config.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
+let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile;
 let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
-let query, orderBy, where, limit, startAfter, deleteDoc, writeBatch, serverTimestamp;
+let query, orderBy, where, limit, startAfter, deleteDoc, writeBatch, serverTimestamp, runTransaction;
 
 const LOCAL_KEY = "broski_league_data_v1";
 const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";
 const HUB_NAME_KEY = "broski_group_chat_display_name_v1";
+const VISITOR_NAME_KEY = "broski_visitor_name_v1";
 const DEMO_SEASON_ID = "season-original-demo-2025-26";
 const HUB_CHAT_PAGE_SIZE = 50;
 
@@ -174,6 +176,11 @@ let auth = null;
 let db = null;
 let useFirebase = false;
 let adminUser = null;
+// Signed-in Firebase user (member or admin), their league profile, and visitor state.
+let authUser = null;
+let memberProfile = null;
+let memberProfileLoaded = false;
+let visitorName = null;
 let data = structuredClone(defaultData);
 let unsubMessages = null;
 let unsubDailyMessage = null;
@@ -330,6 +337,361 @@ function isFirebaseAdmin(user = adminUser) {
   return user?.email?.toLowerCase() === FIREBASE_ADMIN_EMAIL.toLowerCase();
 }
 
+// ---------- Member accounts, visitors, and the login screen ----------
+
+const IRACING_NAME_PATTERN = /^[^/]{2,40}$/;
+
+function normalizeDriverName(name) {
+  return String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function cleanIracingName(name) {
+  return String(name || "").trim().replace(/\s+/g, " ");
+}
+
+function getIdentityName() {
+  if (memberProfile?.iracingName) return memberProfile.iracingName;
+  if (visitorName && !authUser) return visitorName;
+  return "";
+}
+
+function isMemberSignedIn() {
+  return !!(authUser && memberProfile?.iracingName);
+}
+
+function renderMeBadge(name) {
+  return isMyDriverName(name) ? ` <span class="me-badge">You</span>` : "";
+}
+
+function isMyDriverName(name) {
+  return !!memberProfile?.iracingName &&
+    normalizeDriverName(name) === normalizeDriverName(memberProfile.iracingName);
+}
+
+async function loadMemberProfile(user) {
+  try {
+    const snap = await getDoc(doc(db, "users", user.uid));
+    // Don't overwrite a profile that was just claimed while this read was in flight.
+    if (snap.exists()) memberProfile = snap.data();
+  } catch (error) {
+    console.error("Could not load member profile", error);
+  } finally {
+    memberProfileLoaded = true;
+  }
+}
+
+async function claimIracingName(user, rawName) {
+  const iracingName = cleanIracingName(rawName);
+  if (!IRACING_NAME_PATTERN.test(iracingName)) {
+    throw new Error("Enter your iRacing name (2–40 characters, no slashes).");
+  }
+  const nameKey = normalizeDriverName(iracingName);
+  const claimRef = doc(db, "driverNames", nameKey);
+  const existing = await getDoc(claimRef);
+  if (existing.exists() && existing.data().uid !== user.uid) {
+    throw new Error(`"${iracingName}" is already registered. If that's you, contact the league admin.`);
+  }
+  const batch = writeBatch(db);
+  if (!existing.exists()) batch.set(claimRef, { uid: user.uid, name: iracingName });
+  batch.set(doc(db, "users", user.uid), { iracingName, createdAt: Date.now() });
+  await batch.commit();
+  try {
+    await updateProfile(user, { displayName: iracingName });
+  } catch (error) {
+    console.error("Profile saved, but the Firebase display name could not be updated", error);
+  }
+  memberProfile = { iracingName };
+  memberProfileLoaded = true;
+}
+
+async function isIracingNameTaken(rawName) {
+  const snap = await getDoc(doc(db, "driverNames", normalizeDriverName(rawName)));
+  return snap.exists();
+}
+
+function loadVisitorName() {
+  try {
+    visitorName = localStorage.getItem(VISITOR_NAME_KEY);
+  } catch {
+    visitorName = null;
+  }
+}
+
+async function startVisitorSession() {
+  let name = null;
+  try {
+    name = localStorage.getItem(VISITOR_NAME_KEY);
+  } catch {
+    name = null;
+  }
+  if (!name && useFirebase) {
+    try {
+      const counterRef = doc(db, "counters", "visitors");
+      const next = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(counterRef);
+        const count = (snap.exists() ? Number(snap.data().count) || 0 : 0) + 1;
+        tx.set(counterRef, { count });
+        return count;
+      });
+      name = `Visitor ${next}`;
+    } catch (error) {
+      console.error("Could not get a visitor number; using a random one", error);
+    }
+  }
+  if (!name) name = `Visitor ${Math.floor(1000 + Math.random() * 9000)}`;
+  try {
+    localStorage.setItem(VISITOR_NAME_KEY, name);
+  } catch (error) {
+    console.error("Could not remember visitor name", error);
+  }
+  visitorName = name;
+  refreshIdentity();
+}
+
+function endVisitorSession() {
+  visitorName = null;
+  try {
+    localStorage.removeItem(VISITOR_NAME_KEY);
+  } catch {
+    // Ignore storage errors; the visitor state is already cleared in memory.
+  }
+}
+
+function friendlyAuthError(error) {
+  const code = error?.code || "";
+  if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+    return "Email or password is incorrect.";
+  }
+  if (code === "auth/email-already-in-use") return "An account with that email already exists. Try signing in or resetting your password.";
+  if (code === "auth/weak-password") return "Password must be at least 6 characters.";
+  if (code === "auth/invalid-email") return "Enter a valid email address.";
+  if (code === "auth/too-many-requests") return "Too many attempts. Wait a few minutes and try again.";
+  if (code === "auth/network-request-failed") return "Network error. Check your connection and try again.";
+  if (code === "permission-denied") return "The server refused this change. Make sure the latest firestore.rules are published.";
+  return error?.message || String(error);
+}
+
+function showAuthView(view) {
+  document.querySelectorAll("#authGate [data-auth-view]").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.dataset.authView !== view);
+  });
+  document.querySelectorAll("#authGate .auth-status").forEach((el) => {
+    el.textContent = "";
+    el.classList.remove("error");
+  });
+  const focusTarget = document.querySelector(`#authGate [data-auth-view="${view}"] input`);
+  if (focusTarget) focusTarget.focus();
+}
+
+function setAuthStatus(view, message, isError = false) {
+  const el = document.querySelector(`#authGate [data-auth-view="${view}"] .auth-status`);
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle("error", isError);
+}
+
+function refreshIdentity() {
+  const gate = document.getElementById("authGate");
+  if (gate) {
+    let showGate = false;
+    if (useFirebase) {
+      if (!authUser && !visitorName) {
+        showGate = true;
+        if (gate.classList.contains("hidden")) showAuthView("signin");
+      } else if (authUser && memberProfileLoaded && !memberProfile && !isFirebaseAdmin(authUser)) {
+        showGate = true;
+        if (gate.classList.contains("hidden")) showAuthView("finish");
+      }
+    }
+    gate.classList.toggle("hidden", !showGate);
+    document.body.classList.toggle("auth-gate-open", showGate);
+  }
+  renderNavAccount();
+  applyIdentityToForms();
+  if (firebaseLoadComplete || !useFirebase) {
+    renderStandings();
+    renderPodiumAndHomeStandings();
+    renderResultDetail();
+  }
+}
+
+function renderNavAccount() {
+  const el = document.getElementById("navAccount");
+  if (!el) return;
+  if (!useFirebase) {
+    el.innerHTML = "";
+    return;
+  }
+  const name = getIdentityName() || authUser?.email || "";
+  if (!name) {
+    el.innerHTML = "";
+    return;
+  }
+  const isVisitor = !authUser;
+  el.innerHTML = `<span class="nav-account-name" title="${escapeHtml(authUser?.email || "Visitor")}">👤 ${escapeHtml(name)}</span>
+    ${isVisitor
+      ? `<button type="button" class="btn small primary" id="navCreateAccountBtn">Create account</button>`
+      : ""}
+    <button type="button" class="btn small ghost" id="navSignOutBtn">${isVisitor ? "Exit" : "Sign out"}</button>`;
+  document.getElementById("navSignOutBtn").addEventListener("click", async () => {
+    if (authUser) await signOut(auth);
+    endVisitorSession();
+    sessionStorage.removeItem("broski_admin");
+    refreshIdentity();
+  });
+  document.getElementById("navCreateAccountBtn")?.addEventListener("click", () => {
+    endVisitorSession();
+    refreshIdentity();
+    showAuthView("signup");
+  });
+}
+
+function applyIdentityToForms() {
+  const hubName = document.getElementById("hubName");
+  const hubHint = document.getElementById("hubNameHint");
+  const protestName = document.getElementById("protestName");
+  if (!hubName || !protestName) return;
+  if (!useFirebase) {
+    hubName.readOnly = false;
+    protestName.readOnly = false;
+    if (hubHint) hubHint.textContent = "";
+    return;
+  }
+  const identityName = getIdentityName();
+  if (isFirebaseAdmin(authUser)) {
+    hubName.readOnly = false;
+    if (!hubName.value) hubName.value = identityName || "League Admin";
+    if (hubHint) hubHint.textContent = "Admin: you can post under any name.";
+    protestName.readOnly = false;
+    if (!protestName.value) protestName.value = identityName;
+    return;
+  }
+  hubName.readOnly = true;
+  hubName.value = identityName;
+  protestName.readOnly = true;
+  protestName.value = memberProfile?.iracingName || "";
+  if (hubHint) {
+    hubHint.textContent = authUser
+      ? "Posting as your iRacing name."
+      : "You're chatting as a visitor. Create an account to post under your iRacing name.";
+  }
+}
+
+function initAuthGate() {
+  const gate = document.getElementById("authGate");
+  if (!gate) return;
+  gate.querySelectorAll("[data-auth-go]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = button.dataset.authGo;
+      if (target === "forgot") {
+        document.getElementById("forgotEmail").value = document.getElementById("signinEmail").value.trim();
+      }
+      showAuthView(target);
+    });
+  });
+
+  document.getElementById("signinForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const submit = event.currentTarget.querySelector('[type="submit"]');
+    const email = document.getElementById("signinEmail").value.trim();
+    const password = document.getElementById("signinPassword").value;
+    submit.disabled = true;
+    setAuthStatus("signin", "Signing in…");
+    try {
+      endVisitorSession();
+      await signInWithEmailAndPassword(auth, email, password);
+      document.getElementById("signinPassword").value = "";
+      setAuthStatus("signin", "");
+    } catch (error) {
+      setAuthStatus("signin", friendlyAuthError(error), true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  document.getElementById("signupForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('[type="submit"]');
+    const iracingName = cleanIracingName(document.getElementById("signupName").value);
+    const email = document.getElementById("signupEmail").value.trim();
+    const password = document.getElementById("signupPassword").value;
+    const confirmPassword = document.getElementById("signupPasswordConfirm").value;
+    if (!IRACING_NAME_PATTERN.test(iracingName)) {
+      setAuthStatus("signup", "Enter your iRacing name (2–40 characters, no slashes).", true);
+      return;
+    }
+    if (password !== confirmPassword) {
+      setAuthStatus("signup", "Passwords don't match.", true);
+      return;
+    }
+    submit.disabled = true;
+    setAuthStatus("signup", "Creating your account…");
+    try {
+      if (await isIracingNameTaken(iracingName)) {
+        setAuthStatus("signup", `"${iracingName}" is already registered. If that's you, contact the league admin.`, true);
+        return;
+      }
+      endVisitorSession();
+      const credential = await createUserWithEmailAndPassword(auth, email, password);
+      await claimIracingName(credential.user, iracingName);
+      form.reset();
+      refreshIdentity();
+    } catch (error) {
+      setAuthStatus("signup", friendlyAuthError(error), true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  document.getElementById("finishForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!authUser) return showAuthView("signin");
+    const submit = event.currentTarget.querySelector('[type="submit"]');
+    submit.disabled = true;
+    setAuthStatus("finish", "Saving…");
+    try {
+      await claimIracingName(authUser, document.getElementById("finishName").value);
+      refreshIdentity();
+    } catch (error) {
+      setAuthStatus("finish", friendlyAuthError(error), true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  document.getElementById("finishSignOutBtn").addEventListener("click", async () => {
+    if (authUser) await signOut(auth);
+    showAuthView("signin");
+  });
+
+  document.getElementById("forgotForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const submit = event.currentTarget.querySelector('[type="submit"]');
+    const email = document.getElementById("forgotEmail").value.trim();
+    submit.disabled = true;
+    setAuthStatus("forgot", "Sending…");
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setAuthStatus("forgot", `If an account exists for ${email}, a reset link is on its way. Check your spam folder too.`);
+    } catch (error) {
+      setAuthStatus("forgot", friendlyAuthError(error), true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  const visitorButton = document.getElementById("visitorBtn");
+  visitorButton.addEventListener("click", async () => {
+    visitorButton.disabled = true;
+    try {
+      await startVisitorSession();
+    } finally {
+      visitorButton.disabled = false;
+    }
+  });
+}
+
 async function initFirebase() {
   if (!FIREBASE_ENABLED || !firebaseConfig.apiKey || firebaseConfig.apiKey === "YOUR_API_KEY") {
     console.info("Firebase disabled — local mode. Edit firebase-config.js to enable.");
@@ -344,7 +706,15 @@ async function initFirebase() {
       import("https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js")
     ]);
     ({ initializeApp } = appSdk);
-    ({ getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } = authSdk);
+    ({
+      getAuth,
+      signInWithEmailAndPassword,
+      signOut,
+      onAuthStateChanged,
+      createUserWithEmailAndPassword,
+      sendPasswordResetEmail,
+      updateProfile
+    } = authSdk);
     ({
       getFirestore,
       doc,
@@ -361,20 +731,23 @@ async function initFirebase() {
       startAfter,
       deleteDoc,
       writeBatch,
-      serverTimestamp
+      serverTimestamp,
+      runTransaction
     } = firestoreSdk);
     const app = initializeApp(firebaseConfig);
     auth = getAuth(app);
     db = getFirestore(app);
     useFirebase = true;
-    onAuthStateChanged(auth, (user) => {
-      adminUser = user;
-      renderAdmin();
-      if (user && !isFirebaseAdmin(user)) {
-        const error = document.getElementById("loginError");
-        error.textContent = `Only ${FIREBASE_ADMIN_EMAIL} can access Broski admin.`;
-        error.classList.remove("hidden");
+    onAuthStateChanged(auth, async (user) => {
+      authUser = user;
+      adminUser = isFirebaseAdmin(user) ? user : null;
+      memberProfile = null;
+      memberProfileLoaded = false;
+      if (user) {
+        await loadMemberProfile(user);
       }
+      renderAdmin();
+      refreshIdentity();
       if (isFirebaseAdmin(user) && firebaseLoadComplete) {
         ensureFirestoreSeeded().catch((error) => {
           console.error("Firebase setup failed", error);
@@ -382,6 +755,7 @@ async function initFirebase() {
         });
       }
     });
+    await auth.authStateReady();
     await loadFromFirestore();
     firebaseLoadComplete = true;
     if (adminUser) await ensureFirestoreSeeded();
@@ -1148,9 +1522,9 @@ function renderStandings() {
         : "No seasons are available yet.";
   document.querySelector("#standingsTable tbody").innerHTML = standings
     .map(
-      (d, i) => `<tr>
+      (d, i) => `<tr class="${isMyDriverName(d.name) ? "me-row" : ""}">
       <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
-      <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}</td><td data-label="Points"><strong>${d.points}</strong></td>
+      <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}${renderMeBadge(d.name)}</td><td data-label="Points"><strong>${d.points}</strong></td>
       <td data-label="Wins">${d.wins}</td><td data-label="Podiums">${d.podiums}</td>
       <td data-label="Starts">${d.starts}</td><td data-label="Best finish">${d.best}</td>
     </tr>`
@@ -1382,11 +1756,11 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
             const bestNLap = r.bestNLapTime == null
               ? "–"
               : `${formatLapTime(r.bestNLapTime)}${r.bestNLapCount != null ? ` / ${r.bestNLapCount} laps` : ""}`;
-            return `<tr>
+            return `<tr class="${isMyDriverName(r.name) ? "me-row" : ""}">
           <td data-label="Position" class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
           <td data-label="Start">${r.startingPosition ?? "–"}</td>
           <td data-label="Gained / lost" class="${gainClass}">${r.positionsGained == null ? "–" : r.positionsGained > 0 ? `+${r.positionsGained}` : r.positionsGained}</td>
-          <td data-label="Driver">${escapeHtml(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}
+          <td data-label="Driver">${escapeHtml(r.name)}${renderMeBadge(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}
             <details class="result-more-stats">
               <summary>More stats</summary>
               <dl class="result-stats-grid">
@@ -1721,7 +2095,9 @@ function renderAdmin() {
   const panel = document.getElementById("adminPanel");
   const mode = document.getElementById("adminModeHint");
   if (useFirebase) {
-    mode.textContent = `Firebase Auth — sign in as ${FIREBASE_ADMIN_EMAIL}.`;
+    mode.textContent = authUser && !isFirebaseAdmin(authUser)
+      ? `You're signed in as ${getIdentityName() || authUser.email}. Only the league admin (${FIREBASE_ADMIN_EMAIL}) can use this page.`
+      : `Firebase Auth — sign in as ${FIREBASE_ADMIN_EMAIL}.`;
     document.getElementById("loginEmailRow").classList.remove("hidden");
     document.getElementById("adminEmail").required = true;
     if (isFirebaseAdmin()) {
@@ -2055,9 +2431,9 @@ function renderPodiumAndHomeStandings() {
     } else {
       tbody.innerHTML = list
         .map(
-          (d, i) => `<tr>
+          (d, i) => `<tr class="${isMyDriverName(d.name) ? "me-row" : ""}">
           <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
-          <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}</td>
+          <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}${renderMeBadge(d.name)}</td>
           <td data-label="Points"><strong>${d.points}</strong></td>
           <td data-label="Wins">${d.wins}</td>
           <td data-label="Podiums">${d.podiums}</td>
@@ -2302,7 +2678,12 @@ function openProtestDialog() {
     `<option value="${escapeHtml(round.id)}">R${round.round} · ${escapeHtml(round.track)}</option>`
   ).join("");
   roundSelect.disabled = rounds.length === 0;
-  document.getElementById("protestStatus").textContent = rounds.length ? "" : "There are no rounds available for this season.";
+  const needsAccount = useFirebase && !isMemberSignedIn() && !isFirebaseAdmin(authUser);
+  document.querySelector('#protestForm [type="submit"]').disabled = needsAccount;
+  applyIdentityToForms();
+  document.getElementById("protestStatus").textContent = needsAccount
+    ? "Protests can only be filed by league members. Sign out of visitor mode and create an account to file one."
+    : rounds.length ? "" : "There are no rounds available for this season.";
   document.getElementById("protestDialog").showModal();
 }
 
@@ -2828,6 +3209,7 @@ document.getElementById("protestForm").addEventListener("submit", async (event) 
   status.textContent = "Protest sent to the league admins.";
   try {
     form.reset();
+    applyIdentityToForms();
   } catch (error) {
     console.error("Protest was saved, but the form could not be reset", error);
   }
@@ -3427,7 +3809,7 @@ document.getElementById("hubForm").addEventListener("submit", async (e) => {
   const text = document.getElementById("hubMessage").value.trim();
   const topic = document.getElementById("hubReadTopic").value;
   if (!name || !text) return;
-  persistHubDisplayName(name);
+  if (!document.getElementById("hubName").readOnly) persistHubDisplayName(name);
   hubReadTopic = topic;
   submitButton.disabled = true;
   status.textContent = "Posting…";
@@ -3474,8 +3856,11 @@ window.addEventListener("scroll", () => {
   maybeLoadOlderHubMessages();
 }, { passive: true });
 
+loadVisitorName();
+initAuthGate();
 initFirebase().then(() => {
   refreshAll();
+  refreshIdentity();
   showSection("home");
   if (location.hash !== "#home") {
     history.replaceState({ section: "home" }, "", "#home");

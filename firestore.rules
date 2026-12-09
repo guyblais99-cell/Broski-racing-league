@@ -5,6 +5,50 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email == 'broski@gmail.com';
     }
 
+    function isValidDriverName(name) {
+      return name is string && name.size() >= 2 && name.size() <= 40 && !name.matches('.*/.*');
+    }
+
+    // The signed-in member's registered iRacing name, or null.
+    function myIracingName() {
+      return request.auth != null
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.iracingName
+        : null;
+    }
+
+    // Member profiles: public iRacing name only (no email). One per account.
+    match /users/{uid} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['iracingName', 'createdAt'])
+        && isValidDriverName(request.resource.data.iracingName)
+        && request.resource.data.createdAt is int
+        && getAfter(/databases/$(database)/documents/driverNames/$(request.resource.data.iracingName.lower())).data.uid == uid;
+      allow update, delete: if isBroskiAdmin();
+    }
+
+    // Claims an iRacing name (lowercased doc id) so two accounts can't use the same name.
+    match /driverNames/{nameKey} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'name'])
+        && request.resource.data.uid == request.auth.uid
+        && isValidDriverName(request.resource.data.name)
+        && request.resource.data.name.lower() == nameKey;
+      allow update, delete: if isBroskiAdmin();
+    }
+
+    // Sequential "Visitor N" numbers. Anyone may only add 1.
+    match /counters/visitors {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['count'])
+        && request.resource.data.count == 1;
+      allow update: if request.resource.data.keys().hasOnly(['count'])
+        && request.resource.data.count == resource.data.count + 1;
+    }
+
     // Public read; only the designated Broski admin can modify league data.
     match /league/{doc} {
       allow read: if true;
@@ -41,7 +85,8 @@ service cloud.firestore {
         && request.resource.data.optionIndex < get(/databases/$(database)/documents/dailyMessages/current).data.options.size();
       allow update, delete: if false;
     }
-    // Anyone can post to Group Chat; only signed-in admin can delete
+    // Members post as their iRacing name, signed-out visitors as "Visitor N";
+    // only the admin can post under any name or delete.
     match /messages/{doc} {
       allow read: if true;
       allow create: if true
@@ -55,7 +100,10 @@ service cloud.firestore {
         && (!('topic' in request.resource.data)
           || (request.resource.data.topic is string
             && request.resource.data.topic.size() > 0
-            && request.resource.data.topic.size() <= 32));
+            && request.resource.data.topic.size() <= 32))
+        && (isBroskiAdmin()
+          || (request.auth == null && request.resource.data.name.matches('Visitor [0-9]{1,6}'))
+          || (request.auth != null && request.resource.data.name == myIracingName()));
       allow update, delete: if isBroskiAdmin();
     }
     match /protests/{doc} {
@@ -85,7 +133,8 @@ service cloud.firestore {
         && request.resource.data.evidence.size() <= 500
         && (request.resource.data.evidence == ''
           || request.resource.data.evidence.matches('https?://.*'))
-        && request.resource.data.createdAt is int;
+        && request.resource.data.createdAt is int
+        && (isBroskiAdmin() || request.resource.data.name == myIracingName());
       allow update, delete: if isBroskiAdmin();
     }
   }

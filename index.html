@@ -23,6 +23,93 @@
       <p>Loading league data…</p>
     </div>
   </div>
+  <div class="auth-gate hidden" id="authGate">
+    <div class="auth-card card">
+      <div class="auth-brand">
+        <img class="logo-mark" src="./icon-192.png" alt="" aria-hidden="true" />
+        <div>
+          <div class="logo-title">Broski Racing</div>
+          <div class="logo-sub">League</div>
+        </div>
+      </div>
+
+      <div data-auth-view="signin">
+        <h2>Sign in</h2>
+        <form id="signinForm">
+          <div class="form-row">
+            <label for="signinEmail">Email</label>
+            <input type="email" id="signinEmail" autocomplete="email" required />
+          </div>
+          <div class="form-row">
+            <label for="signinPassword">Password</label>
+            <input type="password" id="signinPassword" autocomplete="current-password" required />
+          </div>
+          <button type="button" class="auth-link" data-auth-go="forgot">Forgot password?</button>
+          <button type="submit" class="btn primary auth-submit">Sign in</button>
+          <p class="auth-status small" role="status" aria-live="polite"></p>
+        </form>
+        <p class="auth-switch muted small">New to the league? <button type="button" class="auth-link" data-auth-go="signup">Create an account</button></p>
+        <div class="auth-divider"><span>or</span></div>
+        <button type="button" class="btn ghost auth-submit" id="visitorBtn">Continue as visitor</button>
+        <p class="muted small auth-visitor-note">Visitors can browse and chat as "Visitor #".</p>
+      </div>
+
+      <div data-auth-view="signup" class="hidden">
+        <h2>Create account</h2>
+        <form id="signupForm">
+          <div class="form-row">
+            <label for="signupName">iRacing name</label>
+            <input type="text" id="signupName" maxlength="40" autocomplete="nickname" required />
+            <p class="auth-callout small">⚠️ Your name must match your iRacing name exactly. That's how we link you to race results and standings, and it's the name shown in Group Chat.</p>
+          </div>
+          <div class="form-row">
+            <label for="signupEmail">Email</label>
+            <input type="email" id="signupEmail" autocomplete="email" required />
+          </div>
+          <div class="form-row">
+            <label for="signupPassword">Password</label>
+            <input type="password" id="signupPassword" autocomplete="new-password" minlength="6" required />
+          </div>
+          <div class="form-row">
+            <label for="signupPasswordConfirm">Confirm password</label>
+            <input type="password" id="signupPasswordConfirm" autocomplete="new-password" minlength="6" required />
+          </div>
+          <button type="submit" class="btn primary auth-submit">Create account</button>
+          <p class="auth-status small" role="status" aria-live="polite"></p>
+        </form>
+        <p class="auth-switch muted small">Already have an account? <button type="button" class="auth-link" data-auth-go="signin">Sign in</button></p>
+      </div>
+
+      <div data-auth-view="forgot" class="hidden">
+        <h2>Reset password</h2>
+        <p class="muted small">Enter your account email and we'll send you a link to set a new password.</p>
+        <form id="forgotForm">
+          <div class="form-row">
+            <label for="forgotEmail">Email</label>
+            <input type="email" id="forgotEmail" autocomplete="email" required />
+          </div>
+          <button type="submit" class="btn primary auth-submit">Send reset email</button>
+          <p class="auth-status small" role="status" aria-live="polite"></p>
+        </form>
+        <p class="auth-switch muted small"><button type="button" class="auth-link" data-auth-go="signin">← Back to sign in</button></p>
+      </div>
+
+      <div data-auth-view="finish" class="hidden">
+        <h2>Finish setting up</h2>
+        <p class="muted small">Add your iRacing name to finish setting up your account.</p>
+        <form id="finishForm">
+          <div class="form-row">
+            <label for="finishName">iRacing name</label>
+            <input type="text" id="finishName" maxlength="40" autocomplete="nickname" required />
+            <p class="auth-callout small">⚠️ Your name must match your iRacing name exactly.</p>
+          </div>
+          <button type="submit" class="btn primary auth-submit">Save</button>
+          <p class="auth-status small" role="status" aria-live="polite"></p>
+        </form>
+        <p class="auth-switch muted small"><button type="button" class="auth-link" id="finishSignOutBtn">Sign out</button></p>
+      </div>
+    </div>
+  </div>
   <div class="bg-grid"></div>
 
   <header class="site-header">
@@ -43,6 +130,7 @@
         <a href="#hub" class="nav-link" data-section="hub">Group Chat <span id="hubUnreadBadge" class="hub-unread-badge" hidden></span></a>
         <a href="#about" class="nav-link" data-section="about">About</a>
         <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
+        <div class="nav-account" id="navAccount"></div>
       </nav>
       <div class="mobile-menu-control">
         <button class="mobile-toggle" id="mobileToggle" aria-label="Menu">☰</button>
@@ -281,7 +369,8 @@
           <form id="hubForm" class="hub-form hub-composer">
             <div class="form-row">
               <label for="hubName">Display name</label>
-              <input type="text" id="hubName" maxlength="32" placeholder="Your name" required />
+              <input type="text" id="hubName" maxlength="40" placeholder="Your name" required />
+              <p id="hubNameHint" class="muted small hub-name-hint"></p>
             </div>
             <div class="form-row">
               <label for="hubMessage">Message</label>

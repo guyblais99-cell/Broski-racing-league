@@ -57,7 +57,20 @@ Rules summary:
 - Only **signed-in admin** can change schedule / results / settings
 - Anyone can **post** to Group Chat (length-limited)
 
-### 4. First load
+### 4. Member accounts and password reset
+
+The site opens on a login screen. Members create an account with their **iRacing name** (it must match exactly, so their results and standings rows get highlighted, and it's locked as their Group Chat and protest name). Visitors can skip login and browse or chat as `Visitor N`. Only members can file protests.
+
+Firebase sends the "Forgot password?" emails itself, so you don't need an email server. To set it up in the Firebase Console:
+
+1. **Project settings → General → Public-facing name**: set it to the league's name. The reset email uses this name.
+2. **Authentication → Templates → Password reset**: optionally edit the sender name and subject.
+3. **Authentication → Settings → Authorized domains**: add the domain the site is deployed on (for example, your Vercel domain).
+4. Republish `firestore.rules`: it adds the `users`, `driverNames`, and `counters` collections.
+
+If a member registers the wrong name, delete their docs in `users/{uid}` and `driverNames/{lowercased name}`. The next time they sign in, they'll be asked for the name again.
+
+### 5. First load
 
 Open the site. It will seed demo schedule + sample results into Firestore once.
 
