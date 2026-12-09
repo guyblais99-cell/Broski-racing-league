@@ -181,6 +181,7 @@ let authUser = null;
 let memberProfile = null;
 let memberProfileLoaded = false;
 let visitorName = null;
+let signupInProgress = false;
 let data = structuredClone(defaultData);
 let unsubMessages = null;
 let unsubDailyMessage = null;
@@ -494,13 +495,16 @@ function refreshIdentity() {
   const gate = document.getElementById("authGate");
   if (gate) {
     let showGate = false;
+    const finishOpen = !gate.querySelector('[data-auth-view="finish"]').classList.contains("hidden");
     if (useFirebase) {
       if (!authUser && !visitorName) {
         showGate = true;
-        if (gate.classList.contains("hidden")) showAuthView("signin");
+        // Signed out: start at sign-in, but leave signup/forgot alone if the user is on them.
+        if (gate.classList.contains("hidden") || finishOpen) showAuthView("signin");
       } else if (authUser && memberProfileLoaded && !memberProfile && !isFirebaseAdmin(authUser)) {
         showGate = true;
-        if (gate.classList.contains("hidden")) showAuthView("finish");
+        // Signed in without an iRacing name (e.g. an existing account): always ask for it.
+        if (!finishOpen && !signupInProgress) showAuthView("finish");
       }
     }
     gate.classList.toggle("hidden", !showGate);
@@ -633,13 +637,24 @@ function initAuthGate() {
         return;
       }
       endVisitorSession();
+      signupInProgress = true;
       const credential = await createUserWithEmailAndPassword(auth, email, password);
       await claimIracingName(credential.user, iracingName);
       form.reset();
+      signupInProgress = false;
       refreshIdentity();
     } catch (error) {
-      setAuthStatus("signup", friendlyAuthError(error), true);
+      const message = friendlyAuthError(error);
+      signupInProgress = false;
+      if (authUser && !memberProfile) {
+        // Account was created but the name wasn't saved: ask for it on the finish step.
+        showAuthView("finish");
+        setAuthStatus("finish", message, true);
+      } else {
+        setAuthStatus("signup", message, true);
+      }
     } finally {
+      signupInProgress = false;
       submit.disabled = false;
     }
   });
