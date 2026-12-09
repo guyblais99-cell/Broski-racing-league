@@ -425,10 +425,20 @@
         <p id="loginError" class="error hidden"></p>
       </div>
 
+      <div id="adminVerifyBox" class="card admin-login-card hidden">
+        <h3>Verify your email to unlock Admin</h3>
+        <p class="muted small" id="adminVerifyText"></p>
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="sendVerifyBtn">Send verification email</button>
+          <button type="button" class="btn ghost" id="checkVerifyBtn">I've verified, check again</button>
+        </div>
+        <p class="muted small" id="adminVerifyStatus" role="status" aria-live="polite"></p>
+      </div>
+
       <div id="adminPanel" class="hidden">
         <div class="admin-toolbar">
           <span class="badge success">Admin unlocked</span>
-          <button type="button" class="btn small ghost" id="logoutBtn">Lock</button>
+          <button type="button" class="btn small ghost" id="logoutBtn">Sign out</button>
           <button type="button" class="btn small ghost" id="changePwBtn">Change password</button>
           <button type="button" class="btn small danger" id="resetDataBtn">Reset demo data</button>
         </div>
@@ -721,6 +731,19 @@
               </div>
               <p class="muted small">The active season name is taken from the season marked current above.</p>
               <button type="button" class="btn primary" id="saveLeagueBtn">Save league info</button>
+            </div>
+            <div class="card" id="adminListCard">
+              <h3>Admins</h3>
+              <p class="muted small">These accounts can use the Admin page. They sign in with their normal league account and verify their email once.</p>
+              <ul class="admin-email-list" id="adminEmailList"></ul>
+              <form id="addAdminForm" class="admin-add-form">
+                <div class="form-row">
+                  <label for="newAdminEmail">Add admin by email</label>
+                  <input type="email" id="newAdminEmail" placeholder="driver@example.com" required />
+                </div>
+                <button type="submit" class="btn primary small">Add admin</button>
+              </form>
+              <p class="muted small" id="adminListStatus" role="status" aria-live="polite"></p>
             </div>
             <div class="card">
               <h3>Export / import data</h3>

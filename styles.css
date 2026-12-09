@@ -2370,3 +2370,27 @@ input[readonly] {
   font-weight: 700;
   vertical-align: middle;
 }
+
+.admin-email-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.admin-email-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.88rem;
+  word-break: break-all;
+}
+
+#adminVerifyBox .btn-row {
+  margin-top: 0.75rem;
+}

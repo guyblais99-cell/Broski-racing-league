@@ -1,7 +1,7 @@
 import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./firebase-config.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
-let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile;
+let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
 let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
 let query, orderBy, where, limit, startAfter, deleteDoc, writeBatch, serverTimestamp, runTransaction;
 
@@ -182,6 +182,7 @@ let memberProfile = null;
 let memberProfileLoaded = false;
 let visitorName = null;
 let signupInProgress = false;
+let listedAdmin = false;
 let data = structuredClone(defaultData);
 let unsubMessages = null;
 let unsubDailyMessage = null;
@@ -334,8 +335,90 @@ function getAdminSeason() {
   return getSeasonById(adminSeasonId);
 }
 
+function normalizeEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function isOwnerAdmin(user) {
+  return !!user?.email && normalizeEmail(user.email) === normalizeEmail(FIREBASE_ADMIN_EMAIL);
+}
+
+// Owner email, or an email on the Admins list with a verified address.
 function isFirebaseAdmin(user = adminUser) {
-  return user?.email?.toLowerCase() === FIREBASE_ADMIN_EMAIL.toLowerCase();
+  if (!user?.email) return false;
+  if (isOwnerAdmin(user)) return true;
+  return listedAdmin && user.uid === authUser?.uid && user.emailVerified;
+}
+
+// Listed on the Admins list but hasn't verified their email yet.
+function needsAdminVerification(user = authUser) {
+  return !!user && !isOwnerAdmin(user) && listedAdmin && !user.emailVerified;
+}
+
+async function loadAdminListing(user) {
+  listedAdmin = false;
+  if (!user?.email || isOwnerAdmin(user)) return;
+  try {
+    const snap = await getDoc(doc(db, "admins", normalizeEmail(user.email)));
+    listedAdmin = snap.exists();
+  } catch (error) {
+    console.error("Could not check admin access", error);
+  }
+}
+
+function updateAdminAccess() {
+  adminUser = isFirebaseAdmin(authUser) ? authUser : null;
+  renderAdmin();
+  refreshIdentity();
+  if (adminUser && firebaseLoadComplete) {
+    ensureFirestoreSeeded().catch((error) => {
+      console.error("Firebase setup failed", error);
+      setStatusBanner("Firebase setup failed — check Firestore rules.");
+    });
+  }
+}
+
+async function refreshAdminList() {
+  const list = document.getElementById("adminEmailList");
+  const status = document.getElementById("adminListStatus");
+  if (!list) return;
+  if (!useFirebase) {
+    document.getElementById("adminListCard").classList.add("hidden");
+    return;
+  }
+  document.getElementById("adminListCard").classList.remove("hidden");
+  try {
+    const snap = await getDocs(collection(db, "admins"));
+    const emails = snap.docs.map((d) => d.id).sort();
+    const ownerKey = normalizeEmail(FIREBASE_ADMIN_EMAIL);
+    list.innerHTML = [
+      `<li><span>${escapeHtml(ownerKey)}</span><span class="muted small">Owner</span></li>`,
+      ...emails.filter((email) => email !== ownerKey).map((email) => `<li><span>${escapeHtml(email)}</span>
+        <button type="button" class="btn small danger" data-remove-admin="${escapeHtml(email)}">Remove</button></li>`)
+    ].join("");
+    list.querySelectorAll("[data-remove-admin]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const email = button.dataset.removeAdmin;
+        const isSelf = email === normalizeEmail(authUser?.email);
+        if (!confirm(isSelf ? "Remove yourself as admin? You'll lose access to this page." : `Remove ${email} as admin?`)) return;
+        try {
+          await deleteDoc(doc(db, "admins", email));
+          status.textContent = `${email} removed.`;
+          if (isSelf) {
+            listedAdmin = false;
+            updateAdminAccess();
+          } else {
+            await refreshAdminList();
+          }
+        } catch (error) {
+          status.textContent = `Could not remove admin: ${friendlyAuthError(error)}`;
+        }
+      });
+    });
+  } catch (error) {
+    console.error("Could not load admin list", error);
+    status.textContent = `Could not load admins: ${friendlyAuthError(error)}`;
+  }
 }
 
 // ---------- Member accounts, visitors, and the login screen ----------
@@ -728,7 +811,8 @@ async function initFirebase() {
       onAuthStateChanged,
       createUserWithEmailAndPassword,
       sendPasswordResetEmail,
-      updateProfile
+      updateProfile,
+      sendEmailVerification
     } = authSdk);
     ({
       getFirestore,
@@ -755,20 +839,14 @@ async function initFirebase() {
     useFirebase = true;
     onAuthStateChanged(auth, async (user) => {
       authUser = user;
-      adminUser = isFirebaseAdmin(user) ? user : null;
+      adminUser = null;
+      listedAdmin = false;
       memberProfile = null;
       memberProfileLoaded = false;
       if (user) {
-        await loadMemberProfile(user);
+        await Promise.all([loadMemberProfile(user), loadAdminListing(user)]);
       }
-      renderAdmin();
-      refreshIdentity();
-      if (isFirebaseAdmin(user) && firebaseLoadComplete) {
-        ensureFirestoreSeeded().catch((error) => {
-          console.error("Firebase setup failed", error);
-          setStatusBanner("Firebase setup failed — check Firestore rules.");
-        });
-      }
+      updateAdminAccess();
     });
     await auth.authStateReady();
     await loadFromFirestore();
@@ -2111,21 +2189,29 @@ function renderAdmin() {
   const mode = document.getElementById("adminModeHint");
   if (useFirebase) {
     mode.textContent = authUser && !isFirebaseAdmin(authUser)
-      ? `You're signed in as ${getIdentityName() || authUser.email}. Only the league admin (${FIREBASE_ADMIN_EMAIL}) can use this page.`
-      : `Firebase Auth — sign in as ${FIREBASE_ADMIN_EMAIL}.`;
+      ? `You're signed in as ${getIdentityName() || authUser.email}, which isn't an admin account. Ask an admin to add your email, or sign in with an admin account below.`
+      : "Sign in with an admin account.";
     document.getElementById("loginEmailRow").classList.remove("hidden");
     document.getElementById("adminEmail").required = true;
+    const verifyBox = document.getElementById("adminVerifyBox");
+    const needsVerify = needsAdminVerification();
+    verifyBox.classList.toggle("hidden", !needsVerify);
+    if (needsVerify) {
+      document.getElementById("adminVerifyText").textContent =
+        `${authUser.email} is on the Admins list. Verify this email address once to unlock Admin.`;
+    }
     if (isFirebaseAdmin()) {
       login.classList.add("hidden");
       panel.classList.remove("hidden");
       fillAdminForms();
+      refreshAdminList();
       refreshProtests().catch((error) => {
         console.error("Could not load protests", error);
         document.getElementById("adminProtestList").innerHTML =
           `<p class="error small">Could not load protests: ${escapeHtml(error.message || String(error))}</p>`;
       });
     } else {
-      login.classList.remove("hidden");
+      login.classList.toggle("hidden", needsVerify);
       panel.classList.add("hidden");
     }
   } else {
@@ -3269,16 +3355,17 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
   if (useFirebase) {
     const email = document.getElementById("adminEmail").value.trim();
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      if (!isFirebaseAdmin(auth.currentUser)) {
-        await signOut(auth);
-        err.textContent = `Only ${FIREBASE_ADMIN_EMAIL} can access Broski admin.`;
+      endVisitorSession();
+      const credential = await signInWithEmailAndPassword(auth, email, password);
+      document.getElementById("adminPassword").value = "";
+      authUser = credential.user;
+      await loadAdminListing(credential.user);
+      if (!isFirebaseAdmin(credential.user) && !needsAdminVerification(credential.user)) {
+        err.textContent = "Signed in, but this account isn't an admin.";
         err.classList.remove("hidden");
-        document.getElementById("adminPassword").value = "";
         return;
       }
-      await ensureFirestoreSeeded();
-      document.getElementById("adminPassword").value = "";
+      updateAdminAccess();
     } catch (ex) {
       err.textContent = ex.message || "Login failed";
       err.classList.remove("hidden");
@@ -3293,6 +3380,52 @@ document.getElementById("loginForm").addEventListener("submit", async (e) => {
       err.textContent = "Incorrect password.";
       err.classList.remove("hidden");
     }
+  }
+});
+
+document.getElementById("sendVerifyBtn").addEventListener("click", async () => {
+  const status = document.getElementById("adminVerifyStatus");
+  if (!authUser) return;
+  try {
+    await sendEmailVerification(authUser);
+    status.textContent = `Verification email sent to ${authUser.email}. Click the link, then come back and press "I've verified". Check your spam folder too.`;
+  } catch (error) {
+    status.textContent = `Could not send: ${friendlyAuthError(error)}`;
+  }
+});
+
+document.getElementById("checkVerifyBtn").addEventListener("click", async () => {
+  const status = document.getElementById("adminVerifyStatus");
+  if (!authUser) return;
+  try {
+    await authUser.reload();
+    await authUser.getIdToken(true);
+    authUser = auth.currentUser;
+    await loadAdminListing(authUser);
+    if (authUser.emailVerified) {
+      status.textContent = "";
+      updateAdminAccess();
+    } else {
+      status.textContent = "Not verified yet. Click the link in the email first.";
+    }
+  } catch (error) {
+    status.textContent = `Could not check: ${friendlyAuthError(error)}`;
+  }
+});
+
+document.getElementById("addAdminForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = document.getElementById("newAdminEmail");
+  const status = document.getElementById("adminListStatus");
+  const email = normalizeEmail(input.value);
+  if (!email || !useFirebase || !adminUser) return;
+  try {
+    await setDoc(doc(db, "admins", email), { email, addedBy: normalizeEmail(authUser.email), addedAt: Date.now() });
+    input.value = "";
+    status.textContent = `${email} added. They need to sign in, open Admin, and verify their email once.`;
+    await refreshAdminList();
+  } catch (error) {
+    status.textContent = `Could not add admin: ${friendlyAuthError(error)}`;
   }
 });
 

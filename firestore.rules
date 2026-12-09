@@ -1,8 +1,30 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isBroskiAdmin() {
+    function isOwner() {
       return request.auth != null && request.auth.token.email == 'broski@gmail.com';
+    }
+
+    // Owner, or a verified email on the Admins list.
+    function isBroskiAdmin() {
+      return isOwner()
+        || (request.auth != null
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
+    }
+
+    // Admins list, keyed by lowercased email. Members can check only their own entry.
+    match /admins/{emailKey} {
+      allow get: if request.auth != null
+        && (request.auth.token.email.lower() == emailKey || isBroskiAdmin());
+      allow list: if isBroskiAdmin();
+      allow create: if isBroskiAdmin()
+        && request.resource.data.keys().hasOnly(['email', 'addedBy', 'addedAt'])
+        && request.resource.data.email == emailKey
+        && emailKey.matches('[^@ ]+@[^@ ]+')
+        && request.resource.data.addedBy is string
+        && request.resource.data.addedAt is int;
+      allow delete: if isBroskiAdmin();
     }
 
     function isValidDriverName(name) {

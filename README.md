@@ -68,6 +68,8 @@ Firebase sends the "Forgot password?" emails itself, so you don't need an email 
 3. **Authentication → Settings → Authorized domains**: add the domain the site is deployed on (for example, your Vercel domain).
 4. Republish `firestore.rules`: it adds the `users`, `driverNames`, and `counters` collections.
 
+**More admins:** the owner email in `firebase-config.js` and `firestore.rules` is always an admin. Any admin can add or remove other admins by email under **Admin → League & data → Admins**. An added admin signs in with their normal league account, opens Admin, and verifies their email once (this uses the **Email address verification** template).
+
 If a member registers the wrong name, delete their docs in `users/{uid}` and `driverNames/{lowercased name}`. The next time they sign in, they'll be asked for the name again.
 
 ### 5. First load
