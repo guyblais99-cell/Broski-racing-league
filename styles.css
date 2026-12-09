@@ -2645,3 +2645,122 @@ input[readonly] {
   flex: none;
   cursor: pointer;
 }
+
+/* ---------- Member settings & notifications ---------- */
+.settings-card {
+  max-width: 640px;
+}
+
+.settings-master {
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+
+.settings-status {
+  margin: 0.5rem 0;
+}
+
+.settings-group {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.settings-quiet {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.settings-quiet .form-row {
+  flex: 1 1 140px;
+}
+
+.notify-toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1000;
+  display: grid;
+  gap: 0.5rem;
+  width: min(360px, calc(100vw - 2rem));
+}
+
+.notify-toast {
+  display: grid;
+  gap: 0.2rem;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--bg-card);
+  border: 1px solid var(--accent-2);
+  border-radius: 12px;
+  padding: 0.75rem 0.9rem;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  animation: notify-in 0.25s ease-out;
+  transition: opacity 0.25s, transform 0.25s;
+}
+
+.notify-toast span {
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.notify-toast.leaving {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+@keyframes notify-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- @mentions ---------- */
+.mention-host {
+  position: relative;
+}
+
+.mention-list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  z-index: 50;
+  margin-top: 0.25rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.mention-option {
+  padding: 0.55rem 0.8rem;
+  cursor: pointer;
+}
+
+.mention-option.active,
+.mention-option:hover {
+  background: rgba(45, 140, 255, 0.2);
+}
+
+.mention {
+  color: var(--accent-2);
+  font-weight: 600;
+}
+
+.mention.mention-me {
+  background: rgba(255, 207, 61, 0.18);
+  color: #ffcf3d;
+  border-radius: 4px;
+  padding: 0 0.2rem;
+}
+
+.hub-message.hub-message-mentioned {
+  border-left: 3px solid #ffcf3d;
+}

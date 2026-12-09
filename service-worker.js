@@ -1,10 +1,12 @@
-const CACHE_NAME = "broski-racing-shell-v68";
+const CACHE_NAME = "broski-racing-shell-v69";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./intro-video.js",
+  "./notifications.js",
+  "./mentions.js",
   "./firebase-config.js",
   "./manifest.webmanifest",
   "./favicon.png",
@@ -74,4 +76,20 @@ self.addEventListener("fetch", (event) => {
       return response;
     }))
   );
+});
+
+// Tapping a notification focuses the open site and jumps to the right section.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const section = event.notification.data?.section || "home";
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const client = windows.find((c) => new URL(c.url).origin === self.location.origin);
+    if (client) {
+      await client.focus();
+      client.postMessage({ type: "notification-click", section });
+      return;
+    }
+    await self.clients.openWindow(`./#${section}`);
+  })());
 });

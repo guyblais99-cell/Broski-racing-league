@@ -130,6 +130,7 @@
         <a href="#hub" class="nav-link" data-section="hub">Group Chat <span id="hubUnreadBadge" class="hub-unread-badge" hidden></span></a>
         <a href="#about" class="nav-link" data-section="about">About</a>
         <a href="#livery" class="nav-link hidden" id="liveryStudioLink" data-section="livery">AI Livery Studio</a>
+        <a href="#settings" class="nav-link hidden" id="settingsLink" data-section="settings">Settings</a>
         <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
         <div class="nav-account" id="navAccount"></div>
       </nav>
@@ -375,7 +376,7 @@
             </div>
             <div class="form-row">
               <label for="hubMessage">Message</label>
-              <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter…" required></textarea>
+              <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter… Type @ to tag a driver." required></textarea>
             </div>
             <button type="submit" class="btn primary">Post message</button>
             <p id="hubPostStatus" class="muted small" role="status" aria-live="polite"></p>
@@ -425,6 +426,57 @@
           <li><strong>Hop in a session.</strong> Your paint shows for every driver who also runs Trading Paints, so ask the league to install it too.</li>
         </ol>
         <p class="muted small">Trading Paints is free to use. Its paid Pro plan adds extra features, but you don't need it to show your livery in the league.</p>
+      </div>
+    </section>
+
+    <!-- MEMBER SETTINGS -->
+    <section id="settings" class="section">
+      <div class="section-head">
+        <h1>Settings</h1>
+        <p class="muted">Choose what the league tells you about. These settings apply to this device.</p>
+      </div>
+      <div class="card" id="settingsMembersOnly">
+        <p class="muted">Sign in with your member account to manage notifications.</p>
+      </div>
+      <div class="card settings-card hidden" id="notifySettings">
+        <h2>Notifications</h2>
+        <p class="muted small">Notifications arrive while the site is open in a tab (even in the background) or as the installed app.</p>
+        <label class="checkbox-label settings-master"><input type="checkbox" id="notifyEnabled" /> Turn on notifications on this device</label>
+        <p class="muted small settings-status hidden" id="notifyStatus" role="status" aria-live="polite"></p>
+        <button type="button" class="btn small primary hidden" id="notifyAllow">Allow notifications</button>
+
+        <div class="settings-group">
+          <div class="form-row">
+            <label for="notifyChat">Group Chat</label>
+            <select id="notifyChat" data-notify-option>
+              <option value="all">Every new message</option>
+              <option value="mentions">Only when someone @mentions me</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <label class="checkbox-label"><input type="checkbox" id="notifyDaily" data-notify-option /> New daily message or poll</label>
+          <label class="checkbox-label"><input type="checkbox" id="notifyResults" data-notify-option /> Race results posted</label>
+          <label class="checkbox-label"><input type="checkbox" id="notifyPreview" data-notify-option /> Show the message text in notifications</label>
+        </div>
+
+        <div class="settings-group">
+          <label class="checkbox-label"><input type="checkbox" id="notifyQuiet" data-notify-option /> Quiet hours</label>
+          <div class="settings-quiet">
+            <div class="form-row">
+              <label for="notifyQuietFrom">From</label>
+              <input type="time" id="notifyQuietFrom" />
+            </div>
+            <div class="form-row">
+              <label for="notifyQuietTo">To</label>
+              <input type="time" id="notifyQuietTo" />
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="btn ghost" id="notifyTest">Send a test notification</button>
+        </div>
+        <p class="muted small" id="notifyTestStatus" role="status" aria-live="polite"></p>
       </div>
     </section>
 

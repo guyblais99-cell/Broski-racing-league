@@ -1,5 +1,7 @@
 import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./firebase-config.js";
 import { createIntroVideo } from "./intro-video.js";
+import { createNotifications, splitMentions, mentionsName } from "./notifications.js";
+import { attachMentionAutocomplete } from "./mentions.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
@@ -206,6 +208,10 @@ let firebaseLoadComplete = false;
 let firebaseSeedPromise = null;
 let adminMessages = [];
 let adminChatTopicFilter = "";
+let notifier = null;
+let unsubResults = null;
+let memberNames = [];
+let memberNamesLoadedAt = 0;
 
 function seasonSnapshot(id, label) {
   const schedule = structuredClone(data.schedule || []);
@@ -784,6 +790,7 @@ function refreshIdentity() {
   renderNavAccount();
   applyIdentityToForms();
   renderLiveryStudioLink();
+  renderSettingsLink();
   if (firebaseLoadComplete || !useFirebase) {
     renderStandings();
     renderPodiumAndHomeStandings();
@@ -1043,6 +1050,8 @@ async function initFirebase() {
     if (adminUser) await ensureFirestoreSeeded();
     listenMessages();
     listenDailyMessage();
+    listenResults();
+    loadMemberNames();
   } catch (err) {
     console.error("Firebase init failed", err);
     useFirebase = false;
@@ -1233,7 +1242,18 @@ function listenMessages() {
   if (unsubMessages) unsubMessages();
   resetHubHistory();
   const q = query(collection(db, "messages"), orderBy("ts", "desc"), limit(HUB_CHAT_PAGE_SIZE));
+  // Only messages posted after the page opened are announced (older ones can re-enter the window on deletes).
+  const notifySince = Date.now() - 60000;
+  let firstSnapshot = true;
   unsubMessages = onSnapshot(q, (snap) => {
+    if (!firstSnapshot) {
+      snap.docChanges().forEach((change) => {
+        if (change.type !== "added" || change.doc.metadata.hasPendingWrites || hubLoadedMessages.has(change.doc.id)) return;
+        const message = normalizeChatMessage(change.doc.id, change.doc.data());
+        if (message.ts >= notifySince) notifier?.onChatMessage(message);
+      });
+    }
+    firstSnapshot = false;
     snap.docs.forEach((messageDoc) => {
       hubLoadedMessages.set(
         messageDoc.id,
@@ -1340,10 +1360,14 @@ async function loadDailyVotes() {
 
 function listenDailyMessage() {
   if (unsubDailyMessage) unsubDailyMessage();
+  let lastDailyId = data.dailyMessage?.id || null;
   unsubDailyMessage = onSnapshot(doc(db, "dailyMessages", "current"), (snap) => {
     if (unsubDailyVotes) unsubDailyVotes();
     unsubDailyVotes = null;
     data.dailyMessage = snap.exists() ? snap.data() : null;
+    const dailyId = data.dailyMessage?.id || null;
+    if (dailyId && dailyId !== lastDailyId && !snap.metadata.hasPendingWrites) notifier?.onDailyMessage(data.dailyMessage);
+    lastDailyId = dailyId;
     if (!data.dailyMessage?.isPoll) {
       data.dailyVotes = [];
       renderDailyMessage();
@@ -1361,6 +1385,70 @@ function listenDailyMessage() {
     console.error("Daily message listener failed", error);
     setStatusBanner("Daily message could not be refreshed.");
   });
+}
+
+// Announces results the admin posts while the page is open, and pulls them in for everyone else.
+function listenResults() {
+  if (unsubResults) unsubResults();
+  let firstSnapshot = true;
+  let reloadTimer = null;
+  unsubResults = onSnapshot(collection(db, "results"), (snap) => {
+    if (firstSnapshot) {
+      firstSnapshot = false;
+      return;
+    }
+    let changed = false;
+    snap.docChanges().forEach((change) => {
+      if (change.type === "removed" || change.doc.metadata.hasPendingWrites) return;
+      const entries = change.doc.data().entries || [];
+      if (!entries.length) return;
+      changed = true;
+      const previous = data.results?.[change.doc.id] || [];
+      notifier?.onResults({
+        round: (data.schedule || []).find((race) => race.id === change.doc.id),
+        winner: entries.find((row) => Number(row.position) === 1)?.name || "",
+        updated: previous.length > 0
+      });
+    });
+    // Admins already have their own edits; everyone else reloads to see the new standings.
+    if (changed && !adminUser) {
+      clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        loadFromFirestore().catch((error) => console.error("Could not reload results", error));
+      }, 1500);
+    }
+  }, (error) => console.error("Results listener failed", error));
+}
+
+// Registered iRacing names, for @mentions. Refreshed at most every 5 minutes.
+async function loadMemberNames(force = false) {
+  if (!useFirebase || (!force && Date.now() - memberNamesLoadedAt < 300000)) return;
+  memberNamesLoadedAt = Date.now();
+  try {
+    const snap = await getDocs(collection(db, "users"));
+    memberNames = snap.docs
+      .map((d) => cleanIracingName(d.data().iracingName))
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));
+    renderHub();
+  } catch (error) {
+    memberNamesLoadedAt = 0;
+    console.error("Could not load member names", error);
+  }
+}
+
+function mentionableNames() {
+  const names = new Set(memberNames);
+  if (memberProfile?.iracingName) names.add(memberProfile.iracingName);
+  return [...names];
+}
+
+function renderMessageBody(text) {
+  return splitMentions(text, mentionableNames())
+    .map((part) => (part.mention
+      ? `<span class="mention${isMyDriverName(part.mention) ? " mention-me" : ""}">${escapeHtml(part.text)}</span>`
+      : escapeHtml(part.text)))
+    .join("");
 }
 
 async function saveDailyMessage(message) {
@@ -1707,9 +1795,11 @@ function showSection(id, addHistoryEntry = false) {
   if (id === "admin") renderAdmin();
   introVideo?.setActive(id === "admin" && !!document.querySelector('.admin-tab.active[data-admin-tab="intro"]'));
   if (id === "hub") {
+    loadMemberNames();
     renderHub();
     markHubTopicRead(hubReadTopic);
   }
+  if (id === "settings") renderSettingsLink();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -2169,9 +2259,9 @@ function renderHub() {
   feed.innerHTML = `${visibleMessages.length
     ? visibleMessages
     .map(
-      (m) => `<div class="hub-message">
+      (m) => `<div class="hub-message${mentionsName(m.text, memberProfile?.iracingName) ? " hub-message-mentioned" : ""}">
       <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
-      <div class="body">${escapeHtml(m.text)}</div>
+      <div class="body">${renderMessageBody(m.text)}</div>
     </div>`
     )
     .join("")
@@ -2994,6 +3084,18 @@ function getSafeExternalUrl(value) {
 }
 
 // Members (and admins) can use AI Livery Studio; visitors see a members-only screen.
+function canUseSettings() {
+  return useFirebase && !!authUser && (isMemberSignedIn() || isFirebaseAdmin(authUser));
+}
+
+function renderSettingsLink() {
+  const allowed = canUseSettings();
+  document.getElementById("settingsLink").classList.toggle("hidden", !allowed);
+  document.getElementById("settingsMembersOnly").classList.toggle("hidden", allowed);
+  document.getElementById("notifySettings").classList.toggle("hidden", !allowed);
+  notifier?.render();
+}
+
 function canUseLiveryStudio() {
   return !useFirebase || isMemberSignedIn() || isFirebaseAdmin(authUser);
 }
@@ -4239,6 +4341,21 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
     alert("Import failed: " + ex.message);
   }
   e.target.value = "";
+});
+
+notifier = createNotifications({
+  escapeHtml,
+  isMember: canUseSettings,
+  myName: () => memberProfile?.iracingName || "",
+  isViewingChatTopic: (topic) => document.getElementById("hub").classList.contains("active") && hubReadTopic === topic,
+  goTo: (section) => {
+    if (document.getElementById(section)) showSection(section, true);
+  }
+});
+
+attachMentionAutocomplete(document.getElementById("hubMessage"), () => {
+  loadMemberNames();
+  return memberNames.filter((name) => !isMyDriverName(name));
 });
 
 const hubNameInput = document.getElementById("hubName");
