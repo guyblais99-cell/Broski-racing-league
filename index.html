@@ -129,6 +129,7 @@
         <a href="#drivers" class="nav-link" data-section="drivers">Drivers</a>
         <a href="#hub" class="nav-link" data-section="hub">Group Chat <span id="hubUnreadBadge" class="hub-unread-badge" hidden></span></a>
         <a href="#about" class="nav-link" data-section="about">About</a>
+        <a href="#" class="nav-link nav-external hidden" id="liveryStudioLink" target="_blank" rel="noopener noreferrer">AI Livery Studio ↗</a>
         <a href="#admin" class="nav-link admin-link" data-section="admin">Admin</a>
         <div class="nav-account" id="navAccount"></div>
       </nav>
@@ -730,6 +731,11 @@
                 <input type="text" id="leagueName" />
               </div>
               <p class="muted small">The active season name is taken from the season marked current above.</p>
+              <div class="form-row">
+                <label for="liveryStudioUrl">AI Livery Studio link</label>
+                <input type="url" id="liveryStudioUrl" placeholder="https://…" />
+                <p class="muted small">Shown as "AI Livery Studio" in the menu and opens in a new tab. Leave blank to hide it.</p>
+              </div>
               <button type="button" class="btn primary" id="saveLeagueBtn">Save league info</button>
             </div>
             <div class="card" id="adminListCard">

@@ -14,6 +14,7 @@ const HUB_CHAT_PAGE_SIZE = 50;
 
 const defaultData = {
   leagueName: "Broski Racing League",
+  liveryStudioUrl: "",
   seasonLabel: "2025–26 Season",
   pointsScale: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
   drops: 1,
@@ -910,6 +911,7 @@ async function loadFromFirestore() {
 
   const settings = settingsSnap.data() || {};
   data.leagueName = settings.leagueName || defaultData.leagueName;
+  data.liveryStudioUrl = settings.liveryStudioUrl || "";
   data.seasonLabel = settings.activeSeasonId === null
     ? ""
     : settings.seasonLabel || defaultData.seasonLabel;
@@ -1087,6 +1089,7 @@ async function saveSettings() {
       doc(db, "league", "settings"),
       {
         leagueName: data.leagueName,
+        liveryStudioUrl: data.liveryStudioUrl || "",
         seasonLabel: data.activeSeasonId ? data.seasonLabel : "",
         pointsScale: data.pointsScale,
         drops: data.drops,
@@ -2279,6 +2282,7 @@ function fillAdminForms() {
   document.getElementById("pointsScale").value = (season?.pointsScale || []).join(",");
   document.getElementById("drops").value = season?.drops ?? 1;
   document.getElementById("leagueName").value = data.leagueName || "";
+  document.getElementById("liveryStudioUrl").value = data.liveryStudioUrl || "";
   document.getElementById("dailyMessageText").value = data.dailyMessage?.text || "";
   document.getElementById("dailyMessageIsPoll").checked = Boolean(data.dailyMessage?.isPoll);
   document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
@@ -2781,7 +2785,25 @@ function openProtestDialog() {
   document.getElementById("protestDialog").showModal();
 }
 
+function getSafeExternalUrl(value) {
+  try {
+    const url = new URL(String(value || "").trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function renderLiveryStudioLink() {
+  const link = document.getElementById("liveryStudioLink");
+  if (!link) return;
+  const url = getSafeExternalUrl(data.liveryStudioUrl);
+  link.classList.toggle("hidden", !url);
+  link.href = url || "#";
+}
+
 function refreshAll() {
+  renderLiveryStudioLink();
   renderHome();
   renderPodiumAndHomeStandings();
   renderSchedule();
@@ -3322,7 +3344,10 @@ document.getElementById("dailyMessageIsPoll").addEventListener("change", (event)
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !event.target.checked);
 });
 
-document.querySelectorAll(".nav-link").forEach((a) => {
+document.getElementById("liveryStudioLink").addEventListener("click", () => {
+  document.getElementById("mainNav").classList.remove("open");
+});
+document.querySelectorAll(".nav-link:not(.nav-external)").forEach((a) => {
   a.addEventListener("click", (e) => {
     e.preventDefault();
     showSection(a.dataset.section, true);
@@ -3830,6 +3855,11 @@ document.getElementById("savePointsBtn").addEventListener("click", async () => {
 document.getElementById("saveLeagueBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");
   data.leagueName = document.getElementById("leagueName").value.trim() || data.leagueName;
+  const liveryUrl = document.getElementById("liveryStudioUrl").value.trim();
+  if (liveryUrl && !getSafeExternalUrl(liveryUrl)) {
+    return alert("The AI Livery Studio link must be a full web address starting with https:// or http://.");
+  }
+  data.liveryStudioUrl = liveryUrl;
   await saveSettings();
   if (!useFirebase) saveLocal();
   refreshAll();
@@ -3897,6 +3927,7 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
         }
       }
       data.leagueName = imported.leagueName || data.leagueName;
+      data.liveryStudioUrl = imported.liveryStudioUrl ?? data.liveryStudioUrl;
       data.seasonLabel = imported.seasonLabel || data.seasonLabel;
       data.pointsScale = imported.pointsScale || data.pointsScale;
       data.drops = imported.drops ?? data.drops;
