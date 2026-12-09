@@ -2443,3 +2443,11 @@ input[readonly] {
   border: 1px solid rgba(255, 138, 61, 0.35);
   line-height: 1.45;
 }
+
+.livery-tip p {
+  margin: 0;
+}
+
+.livery-tip p + p {
+  margin-top: 0.6rem;
+}
