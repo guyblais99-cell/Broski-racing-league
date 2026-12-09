@@ -1,4 +1,5 @@
 import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./firebase-config.js";
+import { createIntroVideo } from "./intro-video.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
@@ -608,6 +609,7 @@ function bumpMemberStat(field) {
 }
 
 let adminMembers = [];
+let introVideo = null;
 
 function formatShortDateTime(ms) {
   if (!ms) return "—";
@@ -1703,6 +1705,7 @@ function showSection(id, addHistoryEntry = false) {
   document.querySelectorAll(".nav-link").forEach((a) => a.classList.toggle("active", a.dataset.section === id));
   document.getElementById("mainNav").classList.remove("open");
   if (id === "admin") renderAdmin();
+  introVideo?.setActive(id === "admin" && !!document.querySelector('.admin-tab.active[data-admin-tab="intro"]'));
   if (id === "hub") {
     renderHub();
     markHubTopicRead(hubReadTopic);
@@ -2748,6 +2751,7 @@ function showAdminTab(name) {
     panel.classList.toggle("active", panel.dataset.adminPanel === name);
   });
   if (name === "members") loadAdminMembersTab();
+  introVideo?.setActive(name === "intro");
   if (name === "community") {
     refreshAdminMessages().catch((error) => {
       console.error("Could not load Group Chat messages for Admin", error);
@@ -3008,6 +3012,7 @@ function renderLiveryStudioLink() {
 
 function refreshAll() {
   renderLiveryStudioLink();
+  introVideo?.refresh();
   renderHome();
   renderPodiumAndHomeStandings();
   renderSchedule();
@@ -3031,6 +3036,21 @@ document.getElementById("resultsSeasonSelect").addEventListener("change", handle
 
 document.querySelectorAll(".admin-tab").forEach((tab) => {
   tab.addEventListener("click", () => showAdminTab(tab.dataset.adminTab));
+});
+
+introVideo = createIntroVideo({
+  getData: () => data,
+  getRaceLeaders,
+  formatLapTime,
+  formatRaceDateTime,
+  computeStandings: (season) => computeStandings(season),
+  // Newest first; the active season uses the live data being edited.
+  getSeasons: () => (data.seasons || [])
+    .map((season) => (season.id === data.activeSeasonId
+      ? { ...season, label: data.seasonLabel || season.label, schedule: data.schedule, results: data.results, pointsScale: data.pointsScale, drops: data.drops, isActive: true }
+      : { ...season, isActive: false }))
+    .sort((a, b) => (b.createdAt?.toMillis?.() || Number(b.createdAt) || 0) - (a.createdAt?.toMillis?.() || Number(a.createdAt) || 0)),
+  escapeHtml
 });
 
 function loadAdminMembersTab() {

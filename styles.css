@@ -2528,3 +2528,74 @@ input[readonly] {
   color: var(--accent-2);
   font-weight: 600;
 }
+
+.intro-video-card {
+  margin-bottom: 1rem;
+}
+
+.intro-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin-top: 0.75rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #030812;
+}
+
+.intro-actions {
+  margin-top: 0.75rem;
+}
+
+.intro-out {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin: 0.5rem 0 0.75rem;
+  border-radius: 10px;
+  background: #000;
+}
+
+.intro-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.intro-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  padding: 0.45rem 0.8rem;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: line-through;
+}
+
+.intro-chip.on {
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.intro-chip.hi.on {
+  background: #ffcf3d;
+  border-color: #ffcf3d;
+  color: #2b2000;
+}
+
+.intro-chip.inc.on {
+  background: #ff4b4b;
+  border-color: #ff4b4b;
+  color: #fff;
+}
+
+.intro-timing {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 0.75rem;
+}
