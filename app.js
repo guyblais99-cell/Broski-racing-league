@@ -2116,7 +2116,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     ${eventStats.length ? `<p class="race-event-stats">${eventStats.map(escapeHtml).join(" · ")}</p>` : ""}
     ${renderRaceVideoLink(s)}
     ${renderRaceHighlights(rows)}
-    <div class="table-wrap" style="margin-top:1rem"><table class="data-table">
+    <div class="table-wrap" style="margin-top:1rem"><table class="data-table race-results-table">
       <thead><tr><th>Pos</th><th>Start</th><th>+/-</th><th>Driver</th><th>Points</th><th>Inc</th><th>Laps</th><th>Led</th><th>Best lap</th><th>Avg lap</th><th>Best N laps</th><th>Qual lap</th><th>iRacing champ pts</th><th>iRacing league pts</th><th>Car</th><th>Result</th></tr></thead>
       <tbody>${rows
         .slice()
@@ -2136,7 +2136,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           <td data-label="Position" class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
           <td data-label="Start">${r.startingPosition ?? "–"}</td>
           <td data-label="Gained / lost" class="${gainClass}">${r.positionsGained == null ? "–" : r.positionsGained > 0 ? `+${r.positionsGained}` : r.positionsGained}</td>
-          <td data-label="Driver">${escapeHtml(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}
+          <td data-label="Driver">${renderDriverName(r.name, r.countryCode)}
             <details class="result-more-stats">
               <summary>More stats</summary>
               <dl class="result-stats-grid">
@@ -2150,11 +2150,11 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
               </dl>
             </details>
           </td>
-          <td data-label="Points">${getResultPoints(r, season.pointsScale)}</td>
+          <td data-label="Points"><strong>${getResultPoints(r, season.pointsScale)}</strong></td>
           <td data-label="Incidents">${r.incidents != null ? r.incidents : "–"}</td>
           <td data-label="Laps">${r.lapsCompleted ?? "–"}</td>
           <td data-label="Led">${r.lapsLed ?? "–"}</td>
-          <td data-label="Best lap">${formatLapTime(r.bestLapTime)}${r.bestLapNumber != null ? `<small class="race-row-secondary">Lap ${r.bestLapNumber}</small>` : ""}</td>
+          <td data-label="Best lap">${formatLapTime(r.bestLapTime)}${r.bestLapTime != null && r.bestLapNumber > 0 ? `<small class="race-row-secondary">Lap ${r.bestLapNumber}</small>` : ""}</td>
           <td data-label="Average lap">${formatLapTime(r.averageLapTime)}</td>
           <td data-label="Best N laps">${escapeHtml(bestNLap)}</td>
           <td data-label="Qualifying lap">${formatLapTime(r.qualifyingLapTime)}</td>

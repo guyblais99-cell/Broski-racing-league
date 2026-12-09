@@ -1173,6 +1173,35 @@ main {
   margin: 0 0 0.35rem;
 }
 
+/* Race results: styled like the standings table. */
+.results-detail-card .race-results-table {
+  font-size: 0.9rem;
+}
+
+.results-detail-card .race-results-table th,
+.results-detail-card .race-results-table td {
+  padding: 0.7rem 0.5rem;
+  vertical-align: middle;
+}
+
+.race-results-table tbody tr:first-child {
+  background: linear-gradient(90deg, rgba(255, 59, 59, 0.12), transparent);
+}
+
+.race-results-table .driver-name {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.race-results-table td[data-label="Position"] {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.race-results-table td[data-label="Points"] strong {
+  font-size: 1rem;
+}
+
 .result-more-stats {
   display: block;
   margin-top: 0.4rem;
@@ -2763,4 +2792,18 @@ input[readonly] {
 
 .hub-message.hub-message-mentioned {
   border-left: 3px solid #ffcf3d;
+}
+
+@media (max-width: 900px) {
+  .results-detail-card .race-results-table tbody tr:first-child {
+    background: linear-gradient(90deg, rgba(255, 59, 59, 0.12), var(--bg-elevated));
+  }
+
+  .results-detail-card .race-results-table td {
+    padding: 0.3rem 0.15rem;
+  }
+
+  .results-detail-card .race-results-table td[data-label="Driver"] {
+    align-items: flex-start;
+  }
 }
