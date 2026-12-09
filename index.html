@@ -818,15 +818,15 @@
             <div class="admin-chat-toolbar">
               <div>
                 <h3>Intro video</h3>
-                <p class="muted small">An animated season roadmap built from your schedule and uploaded race results. Pick a race, preview it, then download the video.</p>
+                <p class="muted small">An animated roadmap from one season to the next, with that season's races in order between them. The progress bar stops on the featured race, and its highlights and incidents come from the uploaded results.</p>
               </div>
             </div>
-            <p class="muted small hidden" id="introNoData">Upload results for at least one race to build the video.</p>
+            <p class="muted small hidden" id="introNoData">Add races to the season schedule to build the video.</p>
             <canvas id="introCanvas" class="intro-canvas" width="1920" height="1080"></canvas>
             <div class="btn-row intro-actions">
               <button type="button" class="btn ghost" id="introPreview">▶ Preview</button>
               <button type="button" class="btn primary" id="introExportRace">⬇ Video: this race</button>
-              <button type="button" class="btn primary" id="introExportAll">⬇ Video: whole season</button>
+              <button type="button" class="btn primary" id="introExportAll">⬇ Video: every race this season</button>
             </div>
             <p class="muted small" id="introMsg" role="status" aria-live="polite"></p>
             <div id="introResult" class="hidden">
@@ -844,19 +844,12 @@
               <div class="form-row">
                 <label for="introRace">Race to feature</label>
                 <select id="introRace"></select>
-                <p class="muted small">Only races with uploaded results are listed. The video zooms from this race to the next one on the schedule.</p>
+                <p class="muted small">Races with uploaded results. The progress bar stops here and the highlights come from this race.</p>
               </div>
               <div class="form-row">
                 <label for="introProgress">Progress bar fill: <b id="introProgressValue">100</b>%</label>
                 <input type="range" id="introProgress" min="0" max="100" step="1" />
-              </div>
-              <div class="form-row">
-                <label for="introPodium">Finishers along the progress bar</label>
-                <select id="introPodium">
-                  <option value="3">Top 3</option>
-                  <option value="4">Top 4</option>
-                  <option value="5">Top 5</option>
-                </select>
+                <button type="button" class="btn small ghost" id="introProgressAuto">Stop on the featured race</button>
               </div>
             </div>
             <div class="card">

@@ -8,7 +8,7 @@ const FPS = 30;
 const HIGHLIGHT_COLOR = "#ffcf3d";
 const INCIDENT_COLOR = "#ff4b4b";
 const ROUND_COLORS = ["#5b8cff", "#4cd37a", "#ffcf3d", "#ff8a3d", "#ff4b4b", "#c77dff", "#3dd9d6"];
-const CHAMP_COLOR = "#ffcf3d";
+const PLACEHOLDER_COLOR = "#8fb4f0";
 const DEFAULT_TIMING = { ov: 2.8, dr: 1.3, pb: 2.6, it: 0.9, gp: 0.5, pf: 1.5, fh: 4.5 };
 const TIMING_LABELS = [
   ["ov", "Full season view"],
@@ -19,7 +19,6 @@ const TIMING_LABELS = [
   ["pf", "Pause before finale"],
   ["fh", "Finale hold"]
 ];
-const MEDALS = ["🥇", "🥈", "🥉"];
 const EMOJI_FONT = "'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
 const F = (size) => `italic 800 ${size}px Inter, 'Arial Black', sans-serif`;
 const DISPLAY = (size) => `700 ${size}px Orbitron, Inter, 'Arial Black', sans-serif`;
@@ -30,7 +29,7 @@ export function createIntroVideo(api) {
   const x = canvas.getContext("2d");
 
   // ---------- settings (kept on this device) ----------
-  let S = { title: "", season: "", fin: true, podium: 3, prog: {}, off: {}, cur: "", tm: { ...DEFAULT_TIMING } };
+  let S = { title: "", season: "", fin: true, prog: {}, off: {}, cur: "", tm: { ...DEFAULT_TIMING } };
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
     S = { ...S, ...saved, tm: { ...DEFAULT_TIMING, ...(saved.tm || {}) } };
@@ -53,17 +52,23 @@ export function createIntroVideo(api) {
       : parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   };
 
-  const joinNames = (rows) => {
-    const names = rows.map((row) => row.name);
-    return names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2} more` : names.join(", ");
-  };
 
   function raceFacts(rows) {
     const leaders = api.getRaceLeaders;
     const highlights = [];
     const incidents = [];
     const push = (list, key, icon, label, found, detail) => {
-      if (found) list.push({ key, icon, label, name: joinNames(found.rows), detail: detail(found.score) });
+      if (!found) return;
+      // Ties: name the first driver and count the rest on the detail line.
+      const tied = found.rows.length - 1;
+      list.push({
+        key,
+        icon,
+        label,
+        name: found.rows[0]?.name || "",
+        allNames: found.rows.map((row) => row.name).join(", "),
+        detail: `${detail(found.score)}${tied ? ` · +${tied} tied` : ""}`
+      });
     };
     push(highlights, "winner", "🏆", "Race winner", leaders(rows, (r) => r.position, "min"), () => "1st place");
     const gained = leaders(rows, (r) => r.positionsGained);
@@ -77,74 +82,92 @@ export function createIntroVideo(api) {
     return { highlights, incidents };
   }
 
+  // ITEMS: the big blocks, one per season (oldest first) plus a "next season" placeholder.
+  // RACES: the chosen season's scheduled races, shown in order between its block and the next.
   let ITEMS = [];
-  let SECTIONS = [];
+  let RACES = [];
   let SEASON = null;
+  let SEASON_INDEX = -1;
 
   const hasResults = (season) => Object.values(season.results || {}).some((rows) => rows?.length);
+  const sortedRounds = (season) => (season?.schedule || []).slice().sort((a, b) => Number(a.round) - Number(b.round));
+  const roundRows = (season, round) => (season?.results?.[round.id] || []).slice().sort((a, b) => a.position - b.position);
 
-  // The chosen season, else the active one if it has raced, else the newest season with results.
+  // The chosen season, else the active one, else the newest season with results.
   function pickSeason() {
     const seasons = api.getSeasons();
     return seasons.find((season) => season.id === S.season)
-      || seasons.find((season) => season.isActive && hasResults(season))
-      || seasons.find(hasResults)
       || seasons.find((season) => season.isActive)
+      || seasons.find(hasResults)
       || seasons[0]
       || null;
   }
 
   function buildModel() {
     SEASON = pickSeason();
-    const data = SEASON || { schedule: [], results: {} };
-    const rounds = (data.schedule || []).slice().sort((a, b) => Number(a.round) - Number(b.round));
-    ITEMS = rounds.map((round) => {
-      const rows = (data.results?.[round.id] || []).slice().sort((a, b) => a.position - b.position);
-      const winner = rows.find((row) => row.position === 1);
+    const seasons = api.getSeasons().slice().reverse();
+    ITEMS = seasons.map((season, i) => {
+      const rounds = sortedRounds(season);
+      const raced = rounds.filter((round) => roundRows(season, round).length).length;
+      const complete = rounds.length > 0 && raced === rounds.length;
+      const leader = raced ? api.computeStandings(season)[0] : null;
+      return {
+        id: season.id,
+        big: `S${i + 1}`,
+        name: season.label || `Season ${i + 1}`,
+        lines: [
+          `${rounds.length} race${rounds.length === 1 ? "" : "s"}`,
+          leader ? `${complete ? "Champion" : "Leader"}: ${leader.name}` : "",
+          raced && !complete ? `${raced} of ${rounds.length} raced` : ""
+        ].filter(Boolean),
+        done: complete,
+        leader
+      };
+    });
+    ITEMS.push({
+      id: "__next",
+      placeholder: true,
+      big: `S${ITEMS.length + 1}`,
+      name: "Next season",
+      lines: ["Coming soon"],
+      done: false
+    });
+    SEASON_INDEX = ITEMS.findIndex((item) => item.id === SEASON?.id);
+    RACES = sortedRounds(SEASON).map((round) => {
+      const rows = roundRows(SEASON, round);
       return {
         id: round.id,
         round,
         rows,
-        big: `R${round.round}`,
-        name: round.track || `Round ${round.round}`,
-        lines: [round.config, shortDate(round), winner ? `Winner: ${winner.name}` : ""].filter(Boolean),
+        winner: rows.find((row) => row.position === 1)?.name || "",
         done: rows.length > 0,
         facts: rows.length ? raceFacts(rows) : { highlights: [], incidents: [] }
       };
     });
-    if (ITEMS.length) {
-      const leader = api.computeStandings(SEASON)[0];
-      ITEMS.push({
-        id: "__champion",
-        champ: true,
-        big: "🏆",
-        name: "Champion",
-        lines: leader ? [leader.name, `${leader.points} pts`] : ["To be decided"],
-        done: false,
-        rows: [],
-        facts: { highlights: [], incidents: [] }
-      });
-    }
-    SECTIONS = ITEMS.map((item, index) => (item.done ? index : -1)).filter((index) => index >= 0);
   }
 
-  const sectionIndex = () => {
-    const found = ITEMS.findIndex((item) => item.id === S.cur && item.done);
-    return found >= 0 ? found : SECTIONS[SECTIONS.length - 1] ?? -1;
+  const racedIndexes = () => RACES.map((race, i) => (race.done ? i : -1)).filter((i) => i >= 0);
+  // The race the video features: the chosen one, else the latest with results (-1 before any race).
+  const featuredIndex = () => {
+    const chosen = RACES.findIndex((race) => race.id === S.cur && race.done);
+    return chosen >= 0 ? chosen : racedIndexes().pop() ?? -1;
   };
-  const progressFor = (c) => (ITEMS[c] ? S.prog[ITEMS[c].id] ?? 100 : 0);
-  const enabledFacts = (c) => {
-    const item = ITEMS[c];
-    if (!item) return { highlights: [], incidents: [] };
-    const off = S.off[item.id] || {};
+  const progressKey = (r) => `${SEASON?.id}:${RACES[r]?.id || "none"}`;
+  // By default the bar stops on the featured race, or reaches the next season once the last race is done.
+  const autoProgress = (r) => {
+    if (r < 0) return 0;
+    if (r === RACES.length - 1) return 100;
+    return snapPoints()[r] ?? 0;
+  };
+  const progressFor = (r) => S.prog[progressKey(r)] ?? autoProgress(r);
+  const enabledFacts = (r) => {
+    const race = RACES[r];
+    if (!race) return { highlights: [], incidents: [] };
+    const off = S.off[race.id] || {};
     return {
-      highlights: item.facts.highlights.filter((f) => !off[`h:${f.key}`]),
-      incidents: item.facts.incidents.filter((f) => !off[`i:${f.key}`])
+      highlights: race.facts.highlights.filter((f) => !off[`h:${f.key}`]),
+      incidents: race.facts.incidents.filter((f) => !off[`i:${f.key}`])
     };
-  };
-  const podium = (c) => {
-    const rows = ITEMS[c]?.rows || [];
-    return rows.slice(0, Math.max(1, Math.min(5, Number(S.podium) || 3))).reverse();
   };
 
   // ---------- animation state ----------
@@ -170,7 +193,7 @@ export function createIntroVideo(api) {
     w.t0 = now();
     w.d = d;
   };
-  const V = { on: {}, pop: {}, m: {}, vc: 0, tw: { f: 100, t: 100, t0: 0, d: 1 }, dk: { f: 1, t: 1, t0: 0, d: 1 } };
+  const V = { on: {}, pop: {}, m: {}, vc: 0, race: -1, tw: { f: 100, t: 100, t0: 0, d: 1 }, dk: { f: 1, t: 1, t0: 0, d: 1 } };
   const setOn = (key, on) => {
     V.on[key] = on;
     if (on) V.pop[key] = now();
@@ -224,7 +247,7 @@ export function createIntroVideo(api) {
     return lines;
   }
 
-  // Overview layout: every round (plus the champion card) in one row.
+  // Overview layout: every season block in one row.
   function overviewRect(i) {
     const n = Math.max(1, ITEMS.length);
     const gap = n <= 6 ? 38 : n <= 10 ? 24 : 14;
@@ -234,16 +257,16 @@ export function createIntroVideo(api) {
     return [960 - total / 2 + i * (w + gap), 520 - h / 2, w, h, gap];
   }
 
-  function geo(c) {
-    const n = podium(c).length;
-    const W0 = Math.min(100, (1840 - (n + 1) * 24) / (n + 2.6));
-    const H0 = W0 * 2.73;
+  function geo() {
+    const n = RACES.length;
+    const W0 = Math.min(110, (1840 - (n + 1) * 24) / (n + 2.6));
+    const H0 = W0 * 2.2;
     const WE = W0 * 1.3;
     return { n, W0, H0, WE, HE: H0, Y0: 254 - H0 / 2, YE: 254 - H0 / 2, gap: (1840 - 2 * WE - n * W0) / (n + 1) };
   }
 
   function zoomRect(i, c) {
-    const gm = geo(c);
+    const gm = geo();
     if (i === c) return [40, gm.YE, gm.WE, gm.HE];
     if (i === c + 1) return [1880 - gm.WE, gm.YE, gm.WE, gm.HE];
     return i < c ? [0, 180, 8, 100] : [1912, 180, 8, 100];
@@ -252,7 +275,7 @@ export function createIntroVideo(api) {
   function roundCard(item, i, rect, alpha) {
     const [X, Y, w, h] = rect;
     if (w < 14) return;
-    const col = item.champ ? CHAMP_COLOR : ROUND_COLORS[i % ROUND_COLORS.length];
+    const col = item.placeholder ? PLACEHOLDER_COLOR : ROUND_COLORS[i % ROUND_COLORS.length];
     x.save();
     x.globalAlpha = alpha;
     x.shadowColor = col;
@@ -264,14 +287,16 @@ export function createIntroVideo(api) {
     x.roundRect(X, Y, w, h, 24);
     x.fill();
     x.shadowBlur = 0;
+    if (item.placeholder) x.setLineDash([18, 12]);
     x.stroke();
+    x.setLineDash([]);
     x.clip();
     x.fillStyle = `${col}33`;
     x.fillRect(X, Y, w, h);
     x.textAlign = "center";
     x.textBaseline = "middle";
     x.fillStyle = col;
-    x.font = item.champ ? `${Math.min(w * 0.55, h * 0.3)}px ${EMOJI_FONT}` : DISPLAY(Math.min(w * 0.42, h * 0.28));
+    x.font = DISPLAY(Math.min(w * 0.42, h * 0.28));
     x.fillText(item.big, X + w / 2, Y + h * 0.3, w * 0.86);
     const ta = Math.max(0, Math.min(1, (h - 250) / 200));
     if (ta > 0) {
@@ -337,7 +362,9 @@ export function createIntroVideo(api) {
     x.font = F(24);
     x.fillStyle = m > 0.5 ? col : "#8fb4f0";
     x.fillText(fact.label.toUpperCase(), w / 2, h * 0.42, w - 24);
-    const nameLines = wrap(fact.name, w - 28, F(34)).slice(0, 2);
+    const allLines = wrap(fact.name, w - 28, F(34));
+    const nameLines = allLines.slice(0, 2);
+    if (allLines.length > 2) nameLines[1] = `${nameLines[1].replace(/[,\s]+$/, "")}…`;
     x.font = F(34);
     x.fillStyle = m > 0.5 ? "#fff" : "#a9bddf";
     nameLines.forEach((line, i) => x.fillText(line, w / 2, h * 0.58 + i * 40, w - 24));
@@ -412,10 +439,10 @@ export function createIntroVideo(api) {
     x.fillText(title, 960, 70, 1560);
     x.shadowBlur = 0;
 
-    if (!ITEMS.length || V.vc < 0) {
+    if (V.vc < 0 || !RACES.length) {
       x.font = F(48);
       x.fillStyle = "#8fb4f0";
-      x.fillText("Add the season schedule and upload race results to build the video.", 960, 540, 1700);
+      x.fillText("Add races to the season schedule to build the video.", 960, 540, 1700);
       if (!EXP && active) rafId = requestAnimationFrame(draw);
       return;
     }
@@ -424,7 +451,7 @@ export function createIntroVideo(api) {
     const k = val(V.dk);
     const e = ease(k);
     CE = e;
-    const gm = geo(c);
+    const gm = geo();
     const pp = val(V.tw);
     const hx = 40 + (1840 * pp) / 100;
 
@@ -466,14 +493,15 @@ export function createIntroVideo(api) {
     if (k > 0.02) {
       x.save();
       x.globalAlpha = k;
-      podium(c).forEach((row, i) => {
+      RACES.forEach((race, i) => {
         const X = 40 + gm.WE + gm.gap + i * (gm.W0 + gm.gap);
         const hit = hx >= X + gm.W0 / 2;
         const col = hit ? "#ffcf3d" : "#2d6fd0";
+        const textCol = hit ? "#ffcf3d" : "#cfe0ff";
         x.save();
         x.beginPath();
         x.roundRect(X, gm.Y0, gm.W0, gm.H0, 24);
-        x.fillStyle = hit ? "rgba(255,207,61,.14)" : "rgba(11,22,48,.4)";
+        x.fillStyle = hit ? "rgba(255,207,61,.14)" : "rgba(11,22,48,.55)";
         x.fill();
         x.strokeStyle = col;
         x.lineWidth = hit ? 7 : 5;
@@ -483,36 +511,44 @@ export function createIntroVideo(api) {
         x.shadowBlur = 0;
         x.textAlign = "center";
         x.textBaseline = "middle";
-        if (MEDALS[row.position - 1]) {
-          x.font = `${gm.W0 * 0.6}px ${EMOJI_FONT}`;
-          x.fillText(MEDALS[row.position - 1], X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.3);
-        }
-        x.fillStyle = hit ? "#ffcf3d" : "#cfe0ff";
-        x.font = F(gm.W0 * 0.42);
-        x.fillText(`P${row.position}`, X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.66, gm.W0 - 8);
+        x.fillStyle = textCol;
+        x.font = DISPLAY(gm.W0 * 0.36);
+        x.fillText(`R${race.round.round}`, X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.36, gm.W0 - 10);
+        x.font = F(Math.min(20, gm.W0 * 0.2));
+        x.fillStyle = hit ? "#fff" : "#8fb4f0";
+        x.fillText(shortDate(race.round), X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.62, gm.W0 - 10);
+        if (race.done) x.fillText("✓", X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.82);
         x.restore();
         x.save();
-        x.fillStyle = hit ? "#ffcf3d" : "#cfe0ff";
-        x.font = F(22);
         x.textAlign = "center";
         x.textBaseline = "middle";
-        wrap(row.name, gm.W0 + gm.gap - 12, F(22))
-          .slice(0, 2)
-          .forEach((line, j) => x.fillText(line, X + gm.W0 / 2, gm.Y0 + gm.H0 + 22 + j * 26));
+        const labelWidth = gm.W0 + gm.gap - 12;
+        const lines = wrap(race.round.track || `Round ${race.round.round}`, labelWidth, F(22)).slice(0, 2);
+        x.fillStyle = textCol;
+        x.font = F(22);
+        lines.forEach((line, j) => x.fillText(line, X + gm.W0 / 2, gm.Y0 + gm.H0 + 22 + j * 26, labelWidth));
+        if (race.winner) {
+          x.fillStyle = "#fff";
+          x.font = F(19);
+          x.fillText(`🏆 ${race.winner}`, X + gm.W0 / 2, gm.Y0 + gm.H0 + 22 + lines.length * 26, labelWidth);
+        }
         x.restore();
       });
-      const item = ITEMS[c];
-      factGroup(item.facts.highlights.filter((f) => !(S.off[item.id] || {})[`h:${f.key}`]),
-        "h", 62, 1180, HIGHLIGHT_COLOR, "✓", "RACE HIGHLIGHTS", "No highlights selected");
-      factGroup(item.facts.incidents.filter((f) => !(S.off[item.id] || {})[`i:${f.key}`]),
-        "i", 1264, 1858, INCIDENT_COLOR, "!", "INCIDENTS", "Clean race: no incident awards");
+      const facts = enabledFacts(V.race);
+      const anyRace = V.race >= 0;
+      factGroup(facts.highlights, "h", 62, 1180, HIGHLIGHT_COLOR, "✓", "RACE HIGHLIGHTS",
+        anyRace ? "No highlights selected" : "Season starts soon: no results yet");
+      factGroup(facts.incidents, "i", 1264, 1858, INCIDENT_COLOR, "!", "INCIDENTS",
+        anyRace ? "Clean race: no incident awards" : "");
       x.restore();
     }
 
-    const next = ITEMS[c + 1];
-    const footer = next?.round
+    const featured = RACES[V.race];
+    const next = RACES[V.race + 1];
+    const champion = ITEMS[c]?.leader?.name;
+    const footer = next
       ? `NEXT RACE · R${next.round.round} ${String(next.round.track || "").toUpperCase()} · ${api.formatRaceDateTime(next.round)}`
-      : next?.champ ? "SEASON COMPLETE · CHAMPIONSHIP DECIDED" : "";
+      : featured ? `SEASON COMPLETE${champion ? ` · CHAMPION ${champion.toUpperCase()}` : ""}` : "";
     if (footer) {
       x.save();
       x.textAlign = "center";
@@ -579,13 +615,13 @@ export function createIntroVideo(api) {
     $("introMsg").textContent = text || "";
   };
 
-  function snapPoints(c) {
-    const gm = geo(c);
-    const points = [0, 100];
+  // Progress-bar percentages at the centre of each race tile, in race order.
+  function snapPoints() {
+    const gm = geo();
+    const points = [];
     for (let i = 0; i < gm.n; i++) {
       const X = 40 + gm.WE + gm.gap + i * (gm.W0 + gm.gap);
-      const p = ((X + gm.W0 / 2 - 40) * 100) / 1840;
-      if (p > 0 && p < 100) points.push(p);
+      points.push(((X + gm.W0 / 2 - 40) * 100) / 1840);
     }
     return points;
   }
@@ -593,32 +629,33 @@ export function createIntroVideo(api) {
   function renderControls() {
     buildModel();
     const select = $("introRace");
-    const c = sectionIndex();
-    const hasRaces = c >= 0;
-    $("introNoData").classList.toggle("hidden", hasRaces);
-    ["introPreview", "introExportRace", "introExportAll"].forEach((id) => { $(id).disabled = !hasRaces || busy; });
-    select.innerHTML = SECTIONS.map((i) => {
-      const item = ITEMS[i];
-      const next = ITEMS[i + 1];
-      const label = `R${item.round.round} ${item.name} → ${next?.champ ? "Champion" : `R${next.round.round} ${next.name}`}`;
-      return `<option value="${api.escapeHtml(item.id)}">${api.escapeHtml(label)}</option>`;
-    }).join("");
-    if (hasRaces) select.value = ITEMS[c].id;
+    const r = featuredIndex();
+    const ready = SEASON_INDEX >= 0 && RACES.length > 0;
+    $("introNoData").classList.toggle("hidden", ready);
+    ["introPreview", "introExportRace", "introExportAll"].forEach((id) => { $(id).disabled = !ready || recording; });
+    const raced = racedIndexes();
+    select.innerHTML = raced.length
+      ? raced.map((i) => {
+        const race = RACES[i];
+        return `<option value="${api.escapeHtml(race.id)}">${api.escapeHtml(`R${race.round.round} · ${race.round.track || ""}`)}</option>`;
+      }).join("")
+      : '<option value="">No results yet: season preview</option>';
+    select.disabled = !raced.length;
+    if (r >= 0) select.value = RACES[r].id;
     const seasons = api.getSeasons();
     $("introSeason").innerHTML = seasons
-      .map((season) => `<option value="${api.escapeHtml(season.id)}">${api.escapeHtml(season.label || "Season")}${season.isActive ? " (current)" : ""}${hasResults(season) ? "" : " · no results yet"}</option>`)
+      .map((season) => `<option value="${api.escapeHtml(season.id)}">${api.escapeHtml(season.label || "Season")}${season.isActive ? " (current)" : ""}</option>`)
       .join("");
     if (SEASON) $("introSeason").value = SEASON.id;
     $("introTitle").placeholder = SEASON?.label || api.getData().leagueName || "Video title";
     $("introTitle").value = S.title;
     $("introFinale").checked = S.fin;
-    $("introPodium").value = String(S.podium);
-    const progress = hasRaces ? progressFor(c) : 100;
+    const progress = progressFor(r);
     $("introProgress").value = progress;
     $("introProgressValue").textContent = Math.round(progress);
 
     const chipList = (list, prefix, box, cls) => {
-      const item = ITEMS[c];
+      const item = RACES[r];
       $(box).innerHTML = "";
       if (!item || !list.length) {
         $(box).innerHTML = `<span class="muted small">${prefix === "h" ? "No highlights in this race's results." : "No incidents to call out in this race."}</span>`;
@@ -631,7 +668,7 @@ export function createIntroVideo(api) {
         button.className = `intro-chip ${cls}`;
         const isOff = !!(S.off[item.id] || {})[key];
         button.classList.toggle("on", !isOff);
-        button.textContent = `${fact.icon} ${fact.label}: ${fact.name}`;
+        button.textContent = `${fact.icon} ${fact.label}: ${fact.allNames}`;
         button.addEventListener("click", () => {
           const off = (S.off[item.id] = S.off[item.id] || {});
           off[key] = !off[key];
@@ -642,12 +679,13 @@ export function createIntroVideo(api) {
         $(box).append(button);
       });
     };
-    chipList(hasRaces ? ITEMS[c].facts.highlights : [], "h", "introHighlights", "hi");
-    chipList(hasRaces ? ITEMS[c].facts.incidents : [], "i", "introIncidents", "inc");
+    chipList(RACES[r]?.facts.highlights || [], "h", "introHighlights", "hi");
+    chipList(RACES[r]?.facts.incidents || [], "i", "introIncidents", "inc");
 
     if (!busy) {
-      V.vc = c;
-      V.on = hasRaces ? allOn(c) : {};
+      V.vc = SEASON_INDEX;
+      V.race = r;
+      V.on = allOn(r);
       go(V.tw, progress, 500);
       go(V.dk, 1, 400);
     }
@@ -689,38 +727,34 @@ export function createIntroVideo(api) {
       S.fin = event.target.checked;
       save();
     });
-    $("introPodium").addEventListener("change", (event) => {
-      S.podium = Number(event.target.value) || 3;
-      save();
-      renderControls();
-    });
     let before = 100;
     $("introProgress").addEventListener("pointerdown", () => { before = Number($("introProgress").value); });
     $("introProgress").addEventListener("input", (event) => {
-      const c = sectionIndex();
-      if (c < 0) return;
       const v = Number(event.target.value);
-      S.prog[ITEMS[c].id] = v;
+      S.prog[progressKey(featuredIndex())] = v;
       $("introProgressValue").textContent = Math.round(v);
       if (!busy) go(V.tw, v, 200);
       save();
     });
     $("introProgress").addEventListener("change", (event) => {
-      const c = sectionIndex();
-      if (c < 0) return;
       let v = Number(event.target.value);
       if (Math.abs(v - before) > 1.5) {
-        const nearest = snapPoints(c).reduce((best, p) => (Math.abs(p - v) < Math.abs(best - v) ? p : best), 0);
+        const nearest = [0, 100, ...snapPoints()].reduce((best, p) => (Math.abs(p - v) < Math.abs(best - v) ? p : best), 0);
         if (Math.abs(nearest - v) <= 4) {
           v = nearest;
           event.target.value = v;
-          S.prog[ITEMS[c].id] = v;
+          S.prog[progressKey(featuredIndex())] = v;
           $("introProgressValue").textContent = Math.round(v);
           if (!busy) go(V.tw, v, 300);
           save();
         }
       }
       before = v;
+    });
+    $("introProgressAuto").addEventListener("click", () => {
+      delete S.prog[progressKey(featuredIndex())];
+      save();
+      renderControls();
     });
     $("introPreview").addEventListener("click", () => runSequence(false, false));
     $("introExportRace").addEventListener("click", () => runSequence(true, false));
@@ -730,6 +764,7 @@ export function createIntroVideo(api) {
 
   // ---------- recording ----------
   let encoder = null;
+  let recording = false;
   let frameIndex = 0;
   let resultUrl = "";
 
@@ -808,22 +843,32 @@ export function createIntroVideo(api) {
     $("introOut").src = resultUrl;
     const link = $("introDownload");
     link.href = resultUrl;
-    link.download = `broski-intro-${(ITEMS[sectionIndex()]?.big || "season").toLowerCase()}.${ext}`;
+    const race = RACES[featuredIndex()];
+    link.download = `broski-intro-${(ITEMS[SEASON_INDEX]?.big || "season").toLowerCase()}${race ? `-r${race.round.round}` : ""}.${ext}`;
     $("introResult").classList.remove("hidden");
     return ext;
   }
 
   async function runSequence(record, all) {
-    if (busy && record) return;
+    if (busy && (EXP || recording)) return;
+    // Starting anything else replaces a preview that's still playing.
+    if (busy) {
+      seq++;
+      FZ.t0 = 0;
+      IN.t0 = 0;
+    }
     buildModel();
-    const start = sectionIndex();
-    if (start < 0) return;
+    if (SEASON_INDEX < 0 || !RACES.length) return;
+    const start = featuredIndex();
     const id = ++seq;
     busy = true;
-    ["introExportRace", "introExportAll"].forEach((b) => { $(b).disabled = true; });
+    if (record) ["introPreview", "introExportRace", "introExportAll"].forEach((b) => { $(b).disabled = true; });
     $("introResult").classList.add("hidden");
-    const list = all ? SECTIONS.slice() : [start];
+    // "Whole season" features each raced round in turn; before any results it's a single preview.
+    const raced = racedIndexes();
+    const list = all && raced.length ? raced : [start];
     let realtime = null;
+    recording = record;
     if (record) {
       msg("Preparing video…");
       encoder = await initEncoder();
@@ -840,6 +885,7 @@ export function createIntroVideo(api) {
         if (!realtime) {
           msg("This browser can't record video. Try Chrome or Edge on a computer.");
           busy = false;
+          recording = false;
           renderControls();
           return;
         }
@@ -854,15 +900,16 @@ export function createIntroVideo(api) {
     const T = S.tm;
     const sec = (s) => s * 1000;
     try {
-      for (const c of list) {
-        const facts = enabledFacts(c);
-        V.vc = c;
+      for (const r of list) {
+        const facts = enabledFacts(r);
+        V.vc = SEASON_INDEX;
+        V.race = r;
         V.on = {};
         FZ.t0 = 0;
         go(V.tw, 0, 1);
         go(V.dk, 0, 1);
         if (EXP) VT += 2;
-        if (c === list[0]) {
+        if (r === list[0]) {
           IN.t0 = now();
           await wait(2600);
           IN.t0 = 0;
@@ -870,7 +917,7 @@ export function createIntroVideo(api) {
         await wait(sec(T.ov));
         go(V.dk, 1, sec(T.dr));
         await wait(sec(T.dr) + 300);
-        go(V.tw, progressFor(c), sec(T.pb));
+        go(V.tw, progressFor(r), sec(T.pb));
         await wait(sec(T.pb) + 200);
         for (const [prefix, group] of [["h", facts.highlights], ["i", facts.incidents]]) {
           for (const fact of group) {
@@ -887,8 +934,10 @@ export function createIntroVideo(api) {
       }
       await wait(300);
     } catch {
-      // A newer preview replaced this one.
+      // A newer preview or export replaced this one.
     }
+    // A replaced preview must not touch the export that replaced it.
+    if (!record && id !== seq) return;
 
     if (EXP) {
       try {
@@ -912,6 +961,7 @@ export function createIntroVideo(api) {
       const ext = showResult(blob);
       msg(`Video ready: ${ext.toUpperCase()}, ${(blob.size / 1048576).toFixed(1)} MB.`);
     }
+    if (record) recording = false;
     if (id === seq) {
       busy = false;
       FZ.t0 = 0;
