@@ -644,23 +644,20 @@ function applyIdentityToForms() {
     if (hubHint) hubHint.textContent = "";
     return;
   }
-  const identityName = getIdentityName();
-  if (isFirebaseAdmin(authUser)) {
-    hubName.readOnly = false;
-    if (!hubName.value) hubName.value = identityName || "League Admin";
-    if (hubHint) hubHint.textContent = "Admin: you can post under any name.";
-    protestName.readOnly = false;
-    if (!protestName.value) protestName.value = identityName;
-    return;
-  }
+  // Everyone's name is locked: members (admins included) use their iRacing name,
+  // an admin account with no iRacing name posts as "League Admin", visitors as "Visitor N".
+  const isAdmin = isFirebaseAdmin(authUser);
+  const identityName = getIdentityName() || (isAdmin ? "League Admin" : "");
   hubName.readOnly = true;
   hubName.value = identityName;
   protestName.readOnly = true;
-  protestName.value = memberProfile?.iracingName || "";
+  protestName.value = memberProfile?.iracingName || (isAdmin ? "League Admin" : "");
   if (hubHint) {
-    hubHint.textContent = authUser
-      ? "Posting as your iRacing name."
-      : "You're chatting as a visitor. Create an account to post under your iRacing name.";
+    hubHint.textContent = !authUser
+      ? "You're chatting as a visitor. Create an account to post under your iRacing name."
+      : memberProfile?.iracingName
+        ? "Posting as your iRacing name."
+        : "Posting as League Admin.";
   }
 }
 
