@@ -73,9 +73,21 @@ button,
   color: var(--muted);
 }
 
-.app-loading-content .logo-mark {
-  width: 56px;
-  height: 56px;
+.app-loading-logo {
+  width: min(56vw, 240px);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 24px;
+  animation: app-loading-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes app-loading-pulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(56, 140, 255, 0)); }
+  50% { transform: scale(1.03); filter: drop-shadow(0 0 18px rgba(56, 140, 255, 0.45)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-loading-logo { animation: none; }
 }
 
 .app-loading-content p {
@@ -2450,4 +2462,64 @@ input[readonly] {
 
 .livery-tip p + p {
   margin-top: 0.6rem;
+}
+
+.livery-members-only {
+  text-align: center;
+}
+
+.livery-members-only h2 {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.livery-members-only .livery-open-btn {
+  margin: 0.75rem 0 0.6rem;
+}
+
+.livery-lock {
+  font-size: 2.4rem;
+  line-height: 1;
+}
+
+.trading-paints-card {
+  margin-top: 1rem;
+}
+
+.trading-paints-card h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+}
+
+.trading-paints-steps {
+  margin: 0.9rem 0;
+  padding-left: 1.3rem;
+  line-height: 1.5;
+}
+
+.trading-paints-steps li + li {
+  margin-top: 0.5rem;
+}
+
+.member-stats-row {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.admin-member-table td {
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.admin-member-name {
+  font-weight: 600;
+}
+
+#adminMemberSearch {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.admin-member-name .badge {
+  margin-left: 0.35rem;
+  background: rgba(56, 140, 255, 0.15);
+  color: #7cb4ff;
 }

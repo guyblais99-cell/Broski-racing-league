@@ -538,6 +538,195 @@ function endVisitorSession() {
   }
 }
 
+// ---------- Member activity (visible to admins only) ----------
+
+const MEMBER_STAT_COUNTERS = ["visitCount", "liveryOpens", "chatPosts"];
+
+function describeDevice() {
+  const ua = navigator.userAgent || "";
+  const os = /iPhone/.test(ua) ? "iPhone"
+    : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad"
+      : /Android/.test(ua) ? "Android"
+        : /Windows/.test(ua) ? "Windows"
+          : /Macintosh/.test(ua) ? "Mac"
+            : /CrOS/.test(ua) ? "Chromebook"
+              : /Linux/.test(ua) ? "Linux" : "Other";
+  const browser = /Edg\//.test(ua) ? "Edge"
+    : /SamsungBrowser/.test(ua) ? "Samsung Internet"
+      : /Firefox|FxiOS/.test(ua) ? "Firefox"
+        : /Chrome|CriOS/.test(ua) ? "Chrome"
+          : /Safari/.test(ua) ? "Safari" : "Browser";
+  const installed = window.matchMedia?.("(display-mode: standalone)").matches || navigator.standalone === true;
+  return `${os} · ${installed ? "Home screen app" : browser}`;
+}
+
+function memberStatsBase(user) {
+  return {
+    email: user.email || "",
+    iracingName: memberProfile?.iracingName || "",
+    device: describeDevice()
+  };
+}
+
+// Counts one visit per browser session for a signed-in account.
+async function recordMemberVisit(user) {
+  if (!useFirebase || !user?.email) return;
+  const sessionKey = `broski_visit_${user.uid}`;
+  try {
+    if (sessionStorage.getItem(sessionKey)) return;
+    sessionStorage.setItem(sessionKey, "1");
+  } catch {
+    // Without sessionStorage, count the visit anyway.
+  }
+  const ref = doc(db, "userStats", user.uid);
+  const now = Date.now();
+  try {
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, { ...memberStatsBase(user), visitCount: increment(1), lastVisitAt: now });
+    } else {
+      await setDoc(ref, {
+        ...memberStatsBase(user),
+        visitCount: 1,
+        liveryOpens: 0,
+        chatPosts: 0,
+        firstVisitAt: now,
+        lastVisitAt: now
+      });
+    }
+  } catch (error) {
+    console.error("Could not record visit (are the latest firestore.rules published?)", error);
+  }
+}
+
+function bumpMemberStat(field) {
+  if (!useFirebase || !authUser || !MEMBER_STAT_COUNTERS.includes(field)) return;
+  updateDoc(doc(db, "userStats", authUser.uid), {
+    ...memberStatsBase(authUser),
+    [field]: increment(1)
+  }).catch((error) => console.error(`Could not record ${field}`, error));
+}
+
+let adminMembers = [];
+
+function formatShortDateTime(ms) {
+  if (!ms) return "—";
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function formatTimeAgo(ms) {
+  if (!ms) return "Never";
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  if (minutes < 2) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} hr ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
+  return formatShortDateTime(ms);
+}
+
+async function refreshAdminMembers() {
+  const status = document.getElementById("adminMemberStatus");
+  const list = document.getElementById("adminMemberList");
+  status.classList.remove("error");
+  if (!useFirebase) {
+    status.textContent = "Member accounts need Firebase. This site is running in local mode.";
+    list.innerHTML = "";
+    document.getElementById("adminMemberSummary").innerHTML = "";
+    return;
+  }
+  status.textContent = "Loading members…";
+  const [usersSnap, statsSnap, adminsSnap, visitorSnap] = await Promise.all([
+    getDocs(collection(db, "users")),
+    getDocs(collection(db, "userStats")).catch((error) => {
+      console.error("Could not load member activity", error);
+      status.classList.add("error");
+      return null;
+    }),
+    getDocs(collection(db, "admins")).catch(() => null),
+    getDoc(doc(db, "counters", "visitors")).catch(() => null)
+  ]);
+  const byUid = new Map();
+  usersSnap.forEach((d) => byUid.set(d.id, { uid: d.id, ...d.data() }));
+  statsSnap?.forEach((d) => {
+    const stats = d.data();
+    const existing = byUid.get(d.id) || { uid: d.id };
+    byUid.set(d.id, {
+      ...stats,
+      ...existing,
+      iracingName: existing.iracingName || stats.iracingName || "",
+      email: stats.email || "",
+      hasStats: true
+    });
+  });
+  const adminEmails = new Set((adminsSnap?.docs || []).map((d) => d.id));
+  adminEmails.add(normalizeEmail(FIREBASE_ADMIN_EMAIL));
+  const startsByName = new Map(computeStandings().map((d) => [normalizeDriverName(d.name), d.starts]));
+  adminMembers = Array.from(byUid.values()).map((m) => ({
+    ...m,
+    isAdmin: !!m.email && adminEmails.has(normalizeEmail(m.email)),
+    starts: startsByName.get(normalizeDriverName(m.iracingName)) || 0
+  }));
+  status.textContent = statsSnap
+    ? ""
+    : "Could not load visit activity. Publish the latest firestore.rules in the Firebase console.";
+
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const monthAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const totalVisits = adminMembers.reduce((sum, m) => sum + (Number(m.visitCount) || 0), 0);
+  const activeWeek = adminMembers.filter((m) => (m.lastVisitAt || 0) >= weekAgo).length;
+  const newMonth = adminMembers.filter((m) => (m.createdAt || m.firstVisitAt || 0) >= monthAgo).length;
+  const visitorCount = visitorSnap?.exists() ? Number(visitorSnap.data().count) || 0 : 0;
+  const tiles = [
+    ["Member accounts", adminMembers.length],
+    ["Active last 7 days", activeWeek],
+    ["New last 30 days", newMonth],
+    ["Member visits", totalVisits],
+    ["Visitor sessions (all time)", visitorCount]
+  ];
+  document.getElementById("adminMemberSummary").innerHTML = tiles
+    .map(([label, value]) => `<div class="stat-card"><div class="label">${escapeHtml(label)}</div><div class="value">${escapeHtml(value)}</div></div>`)
+    .join("");
+  renderAdminMembers();
+}
+
+function renderAdminMembers() {
+  const list = document.getElementById("adminMemberList");
+  const search = document.getElementById("adminMemberSearch").value.trim().toLowerCase();
+  const sort = document.getElementById("adminMemberSort").value;
+  const rows = adminMembers
+    .filter((m) => !search
+      || String(m.iracingName || "").toLowerCase().includes(search)
+      || String(m.email || "").toLowerCase().includes(search))
+    .sort((a, b) => {
+      if (sort === "visits") return (Number(b.visitCount) || 0) - (Number(a.visitCount) || 0);
+      if (sort === "joined") return (b.createdAt || b.firstVisitAt || 0) - (a.createdAt || a.firstVisitAt || 0);
+      if (sort === "name") return String(a.iracingName || a.email).localeCompare(String(b.iracingName || b.email));
+      return (b.lastVisitAt || 0) - (a.lastVisitAt || 0);
+    });
+  document.getElementById("adminMemberCount").textContent =
+    `${rows.length} of ${adminMembers.length} member${adminMembers.length === 1 ? "" : "s"}`;
+  if (!rows.length) {
+    list.innerHTML = `<tr><td colspan="8" class="muted small">${adminMembers.length ? "No members match your search." : "No member accounts yet."}</td></tr>`;
+    return;
+  }
+  const stat = (m, field) => (m.hasStats ? escapeHtml(Number(m[field]) || 0) : "—");
+  list.innerHTML = rows.map((m) => `<tr>
+      <td>
+        <div class="admin-member-name">${escapeHtml(m.iracingName || "(no iRacing name)")}${m.isAdmin ? ' <span class="badge">Admin</span>' : ""}</div>
+        <div class="muted small">${escapeHtml(m.email || "Email recorded at next visit")}</div>
+      </td>
+      <td>${escapeHtml(formatShortDateTime(m.createdAt || m.firstVisitAt))}</td>
+      <td>${stat(m, "visitCount")}</td>
+      <td title="${escapeHtml(m.lastVisitAt ? new Date(m.lastVisitAt).toLocaleString() : "")}">${escapeHtml(m.hasStats ? formatTimeAgo(m.lastVisitAt) : "Not since tracking began")}</td>
+      <td class="small">${escapeHtml(m.device || "—")}</td>
+      <td>${stat(m, "liveryOpens")}</td>
+      <td>${stat(m, "chatPosts")}</td>
+      <td>${escapeHtml(m.starts)}</td>
+    </tr>`).join("");
+}
+
 function friendlyAuthError(error) {
   const code = error?.code || "";
   if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
@@ -592,6 +781,7 @@ function refreshIdentity() {
   }
   renderNavAccount();
   applyIdentityToForms();
+  renderLiveryStudioLink();
   if (firebaseLoadComplete || !useFirebase) {
     renderStandings();
     renderPodiumAndHomeStandings();
@@ -825,7 +1015,9 @@ async function initFirebase() {
       deleteDoc,
       writeBatch,
       serverTimestamp,
-      runTransaction
+      runTransaction,
+      updateDoc,
+      increment
     } = firestoreSdk);
     const app = initializeApp(firebaseConfig);
     auth = getAuth(app);
@@ -841,6 +1033,7 @@ async function initFirebase() {
         await Promise.all([loadMemberProfile(user), loadAdminListing(user)]);
       }
       updateAdminAccess();
+      if (user) recordMemberVisit(user);
     });
     await auth.authStateReady();
     await loadFromFirestore();
@@ -1210,6 +1403,7 @@ async function castDailyPollVote(optionIndex) {
 async function postMessage(name, text, topic) {
   if (useFirebase) {
     await addDoc(collection(db, "messages"), { name, text, topic, ts: serverTimestamp() });
+    bumpMemberStat("chatPosts");
   } else {
     data.messages = data.messages || [];
     data.messages.push({ id: "m" + Date.now(), name, text, topic, ts: Date.now() });
@@ -2553,6 +2747,7 @@ function showAdminTab(name) {
   document.querySelectorAll(".admin-tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.dataset.adminPanel === name);
   });
+  if (name === "members") loadAdminMembersTab();
   if (name === "community") {
     refreshAdminMessages().catch((error) => {
       console.error("Could not load Group Chat messages for Admin", error);
@@ -2794,13 +2989,20 @@ function getSafeExternalUrl(value) {
   }
 }
 
+// Members (and admins) can use AI Livery Studio; visitors see a members-only screen.
+function canUseLiveryStudio() {
+  return !useFirebase || isMemberSignedIn() || isFirebaseAdmin(authUser);
+}
+
 function renderLiveryStudioLink() {
   const url = getSafeExternalUrl(data.liveryStudioUrl);
+  const allowed = canUseLiveryStudio();
   document.getElementById("liveryStudioLink").classList.toggle("hidden", !url);
-  document.getElementById("liveryAvailable").classList.toggle("hidden", !url);
+  document.getElementById("liveryAvailable").classList.toggle("hidden", !url || !allowed);
+  document.getElementById("liveryMembersOnly").classList.toggle("hidden", !url || allowed);
   document.getElementById("liveryUnavailable").classList.toggle("hidden", !!url);
-  document.getElementById("liveryOpenBtn").href = url || "#";
-  document.getElementById("liveryUrlField").value = url || "";
+  document.getElementById("liveryOpenBtn").href = url && allowed ? url : "#";
+  document.getElementById("liveryUrlField").value = url && allowed ? url : "";
   document.getElementById("liveryCopyStatus").textContent = "";
 }
 
@@ -2830,6 +3032,19 @@ document.getElementById("resultsSeasonSelect").addEventListener("change", handle
 document.querySelectorAll(".admin-tab").forEach((tab) => {
   tab.addEventListener("click", () => showAdminTab(tab.dataset.adminTab));
 });
+
+function loadAdminMembersTab() {
+  if (!adminUser && useFirebase) return;
+  refreshAdminMembers().catch((error) => {
+    console.error("Could not load members", error);
+    const status = document.getElementById("adminMemberStatus");
+    status.classList.add("error");
+    status.textContent = `Could not load members: ${error.message || String(error)}`;
+  });
+}
+document.getElementById("refreshAdminMembers").addEventListener("click", loadAdminMembersTab);
+document.getElementById("adminMemberSearch").addEventListener("input", renderAdminMembers);
+document.getElementById("adminMemberSort").addEventListener("change", renderAdminMembers);
 
 document.querySelectorAll(".picker-control button").forEach((button) => {
   button.addEventListener("click", () => {
@@ -3346,11 +3561,32 @@ document.getElementById("dailyMessageIsPoll").addEventListener("change", (event)
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !event.target.checked);
 });
 
+document.getElementById("liveryOpenBtn").addEventListener("click", (event) => {
+  if (!canUseLiveryStudio()) {
+    event.preventDefault();
+    renderLiveryStudioLink();
+    return;
+  }
+  bumpMemberStat("liveryOpens");
+});
+
+document.getElementById("liveryCreateAccountBtn").addEventListener("click", () => {
+  endVisitorSession();
+  refreshIdentity();
+  showAuthView("signup");
+});
+
+document.getElementById("liverySignInBtn").addEventListener("click", () => {
+  endVisitorSession();
+  refreshIdentity();
+  showAuthView("signin");
+});
+
 document.getElementById("liveryCopyBtn").addEventListener("click", async () => {
   const field = document.getElementById("liveryUrlField");
   const status = document.getElementById("liveryCopyStatus");
   const url = getSafeExternalUrl(data.liveryStudioUrl);
-  if (!url) return;
+  if (!url || !canUseLiveryStudio()) return;
   try {
     await navigator.clipboard.writeText(url);
     status.textContent = "Link copied. Paste it into your browser's address bar.";

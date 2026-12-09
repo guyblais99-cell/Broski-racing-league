@@ -62,6 +62,40 @@ service cloud.firestore {
       allow update, delete: if isBroskiAdmin();
     }
 
+    // Per-account activity (visits, livery opens, chat posts) shown on the Admin Members tab.
+    // Each member can only write their own doc, and counters only go up by one at a time.
+    function isValidUserStats(d) {
+      return d.keys().hasOnly(['email', 'iracingName', 'device', 'visitCount', 'liveryOpens', 'chatPosts', 'firstVisitAt', 'lastVisitAt'])
+        && d.email == request.auth.token.email
+        && d.iracingName is string && d.iracingName.size() <= 40
+        && d.device is string && d.device.size() <= 80
+        && d.visitCount is int && d.liveryOpens is int && d.chatPosts is int
+        && d.firstVisitAt is int && d.lastVisitAt is int;
+    }
+
+    function stepsByAtMostOne(field) {
+      return request.resource.data[field] == resource.data[field]
+        || request.resource.data[field] == resource.data[field] + 1;
+    }
+
+    match /userStats/{uid} {
+      allow read: if isBroskiAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && isValidUserStats(request.resource.data)
+        && request.resource.data.visitCount == 1
+        && request.resource.data.liveryOpens == 0
+        && request.resource.data.chatPosts == 0;
+      allow update: if request.auth != null
+        && request.auth.uid == uid
+        && isValidUserStats(request.resource.data)
+        && request.resource.data.firstVisitAt == resource.data.firstVisitAt
+        && stepsByAtMostOne('visitCount')
+        && stepsByAtMostOne('liveryOpens')
+        && stepsByAtMostOne('chatPosts');
+      allow delete: if isBroskiAdmin();
+    }
+
     // Sequential "Visitor N" numbers. Anyone may only add 1.
     match /counters/visitors {
       allow read: if true;

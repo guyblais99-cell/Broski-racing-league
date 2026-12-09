@@ -19,7 +19,7 @@
 <body>
   <div class="app-loading-screen" id="appLoadingScreen" role="status" aria-live="polite">
     <div class="app-loading-content">
-      <img class="logo-mark" src="./icon-192.png" alt="" aria-hidden="true" />
+      <img class="app-loading-logo" src="./icon-512.png" alt="Broski Racing" />
       <p>Loading league data…</p>
     </div>
   </div>
@@ -406,6 +406,25 @@
           </div>
         </div>
         <p class="muted" id="liveryUnavailable">The AI Livery Studio link hasn't been set up yet.</p>
+        <div class="livery-members-only hidden" id="liveryMembersOnly">
+          <div class="livery-lock" aria-hidden="true">🔒</div>
+          <h2>Members only</h2>
+          <p class="muted">You must be a league member to use AI Livery Studio. Creating an account is free and takes a minute.</p>
+          <button type="button" class="btn primary livery-open-btn" id="liveryCreateAccountBtn">Create an account</button>
+          <p class="muted small">Already a member? <button type="button" class="auth-link" id="liverySignInBtn">Sign in</button></p>
+        </div>
+      </div>
+
+      <div class="card livery-card trading-paints-card">
+        <h2>Show your livery in iRacing with Trading Paints</h2>
+        <p class="muted">iRacing doesn't share custom paints between drivers by itself. <a href="https://www.tradingpaints.com" target="_blank" rel="noopener noreferrer">Trading Paints</a> is a free service that does: upload your livery once and every driver running it sees your car in your colors.</p>
+        <ol class="trading-paints-steps">
+          <li><strong>Make a free account</strong> at <a href="https://www.tradingpaints.com" target="_blank" rel="noopener noreferrer">tradingpaints.com</a> and link it to your iRacing account.</li>
+          <li><strong>Install the Trading Paints Downloader</strong> on your racing PC and leave it running while you race. It fetches everyone else's paints and shows them in the sim.</li>
+          <li><strong>Upload your livery.</strong> Go to <strong>My Paints</strong>, choose the car, and upload your paint file (a .tga image made on that car's iRacing paint template).</li>
+          <li><strong>Hop in a session.</strong> Your paint shows for every driver who also runs Trading Paints, so ask the league to install it too.</li>
+        </ol>
+        <p class="muted small">Trading Paints is free to use. Its paid Pro plan adds extra features, but you don't need it to show your livery in the league.</p>
       </div>
     </section>
 
@@ -478,6 +497,7 @@
           <button type="button" class="admin-tab active" data-admin-tab="results">Results &amp; scoring</button>
           <button type="button" class="admin-tab" data-admin-tab="events">Events &amp; seasons</button>
           <button type="button" class="admin-tab" data-admin-tab="community">Community</button>
+          <button type="button" class="admin-tab" data-admin-tab="members">Members</button>
           <button type="button" class="admin-tab" data-admin-tab="settings">League &amp; data</button>
         </nav>
 
@@ -740,6 +760,54 @@
               </div>
               <p id="adminProtestStatus" class="muted small" role="status"></p>
               <div id="adminProtestList" class="protest-list"><p class="muted small">No protests submitted.</p></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-tab-panel" data-admin-panel="members">
+          <div class="stats-row member-stats-row" id="adminMemberSummary"></div>
+          <div class="card full-width">
+            <div class="admin-chat-toolbar">
+              <div>
+                <h3>Member accounts</h3>
+                <p class="muted small">Every account created, with visit activity. A visit counts once per browser session. Activity is recorded from the day this feature went live.</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn small ghost" id="refreshAdminMembers">Refresh list</button>
+              </div>
+            </div>
+            <div class="admin-chat-list-controls">
+              <input type="search" id="adminMemberSearch" placeholder="Search name or email" aria-label="Search members" />
+              <div class="admin-chat-topic-filter">
+                <label for="adminMemberSort">Sort by</label>
+                <select id="adminMemberSort">
+                  <option value="lastVisit">Last visit</option>
+                  <option value="visits">Most visits</option>
+                  <option value="joined">Newest account</option>
+                  <option value="name">Name</option>
+                </select>
+              </div>
+              <span id="adminMemberCount" class="muted small"></span>
+            </div>
+            <p id="adminMemberStatus" class="muted small" role="status"></p>
+            <div class="table-wrap">
+              <table class="data-table admin-member-table">
+                <thead>
+                  <tr>
+                    <th>Member</th>
+                    <th>Joined</th>
+                    <th>Visits</th>
+                    <th>Last visit</th>
+                    <th>Device</th>
+                    <th>Livery opens</th>
+                    <th>Chat posts</th>
+                    <th>Starts this season</th>
+                  </tr>
+                </thead>
+                <tbody id="adminMemberList">
+                  <tr><td colspan="8" class="muted small">Open this tab to load members.</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
