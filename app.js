@@ -3357,13 +3357,33 @@ function getAndroidBrowserIntentUrl(value) {
     `S.browser_fallback_url=${encodeURIComponent(url)};end`;
 }
 
+function isIOSDevice() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
 document.getElementById("liveryStudioLink").addEventListener("click", (event) => {
   document.getElementById("mainNav").classList.remove("open");
-  if (!/Android/i.test(navigator.userAgent)) return;
-  const intentUrl = getAndroidBrowserIntentUrl(data.liveryStudioUrl);
-  if (!intentUrl) return;
-  event.preventDefault();
-  window.location.href = intentUrl;
+  const url = getSafeExternalUrl(data.liveryStudioUrl);
+  if (!url) return;
+  if (/Android/i.test(navigator.userAgent)) {
+    event.preventDefault();
+    window.location.href = getAndroidBrowserIntentUrl(url);
+    return;
+  }
+  if (isIOSDevice()) {
+    // iOS hands tapped links to installed apps (universal links), but usually
+    // not a page that a script sends to the link. Open a blank tab during the
+    // tap, then point it at the link so it stays in the browser.
+    event.preventDefault();
+    const tab = window.open("", "_blank");
+    if (tab) {
+      tab.opener = null;
+      tab.location.href = url;
+    } else {
+      window.location.href = url;
+    }
+  }
 });
 document.querySelectorAll(".nav-link:not(.nav-external)").forEach((a) => {
   a.addEventListener("click", (e) => {
