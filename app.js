@@ -443,10 +443,6 @@ function isMemberSignedIn() {
   return !!(authUser && memberProfile?.iracingName);
 }
 
-function renderMeBadge(name) {
-  return isMyDriverName(name) ? ` <span class="me-badge">You</span>` : "";
-}
-
 function isMyDriverName(name) {
   return !!memberProfile?.iracingName &&
     normalizeDriverName(name) === normalizeDriverName(memberProfile.iracingName);
@@ -1614,7 +1610,7 @@ function renderStandings() {
     .map(
       (d, i) => `<tr class="${isMyDriverName(d.name) ? "me-row" : ""}">
       <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
-      <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}${renderMeBadge(d.name)}</td><td data-label="Points"><strong>${d.points}</strong></td>
+      <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}</td><td data-label="Points"><strong>${d.points}</strong></td>
       <td data-label="Wins">${d.wins}</td><td data-label="Podiums">${d.podiums}</td>
       <td data-label="Starts">${d.starts}</td><td data-label="Best finish">${d.best}</td>
     </tr>`
@@ -1850,7 +1846,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           <td data-label="Position" class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
           <td data-label="Start">${r.startingPosition ?? "–"}</td>
           <td data-label="Gained / lost" class="${gainClass}">${r.positionsGained == null ? "–" : r.positionsGained > 0 ? `+${r.positionsGained}` : r.positionsGained}</td>
-          <td data-label="Driver">${escapeHtml(r.name)}${renderMeBadge(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}
+          <td data-label="Driver">${escapeHtml(r.name)}${r.countryCode ? `<small class="race-row-secondary">${escapeHtml(r.countryCode)}</small>` : ""}
             <details class="result-more-stats">
               <summary>More stats</summary>
               <dl class="result-stats-grid">
@@ -2531,7 +2527,7 @@ function renderPodiumAndHomeStandings() {
         .map(
           (d, i) => `<tr class="${isMyDriverName(d.name) ? "me-row" : ""}">
           <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
-          <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}${renderMeBadge(d.name)}</td>
+          <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}</td>
           <td data-label="Points"><strong>${d.points}</strong></td>
           <td data-label="Wins">${d.wins}</td>
           <td data-label="Podiums">${d.podiums}</td>

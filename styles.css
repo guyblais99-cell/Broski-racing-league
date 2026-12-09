@@ -2351,24 +2351,42 @@ input[readonly] {
   cursor: not-allowed;
 }
 
-.data-table tr.me-row td {
-  background: rgba(255, 138, 61, 0.1);
+/* Signed-in member's own rows in standings and results */
+.data-table tbody tr.me-row td {
+  background: rgba(255, 138, 61, 0.18);
+  font-weight: 600;
 }
 
-.data-table tr.me-row td:first-child {
-  box-shadow: inset 3px 0 0 var(--accent-2);
+.data-table tbody tr.me-row td:first-child {
+  box-shadow: inset 4px 0 0 var(--accent-2);
 }
 
-.me-badge {
-  display: inline-block;
-  margin-left: 0.35rem;
-  padding: 0.05rem 0.45rem;
-  border-radius: 999px;
-  background: var(--accent-2);
-  color: #111;
-  font-size: 0.68rem;
-  font-weight: 700;
-  vertical-align: middle;
+@media (max-width: 700px) {
+  #standingsTable tbody tr.me-row,
+  #homeStandingsTable tbody tr.me-row {
+    border-color: var(--accent-2);
+    background: linear-gradient(90deg, rgba(255, 138, 61, 0.22), var(--bg-elevated));
+    box-shadow: 0 0 0 1px var(--accent-2);
+  }
+
+  #standingsTable tbody tr.me-row td,
+  #homeStandingsTable tbody tr.me-row td {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .results-detail-card .data-table tbody tr.me-row {
+    border-color: var(--accent-2);
+    background: linear-gradient(90deg, rgba(255, 138, 61, 0.22), var(--bg-elevated));
+    box-shadow: 0 0 0 1px var(--accent-2);
+  }
+
+  .results-detail-card .data-table tbody tr.me-row td {
+    background: transparent;
+    box-shadow: none;
+  }
 }
 
 .admin-email-list {
