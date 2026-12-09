@@ -3344,8 +3344,26 @@ document.getElementById("dailyMessageIsPoll").addEventListener("change", (event)
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !event.target.checked);
 });
 
-document.getElementById("liveryStudioLink").addEventListener("click", () => {
+// On Android, links like gemini.google.com get handed to the installed app.
+// An intent URL aimed at Chrome keeps it in the browser; if Chrome isn't
+// installed, Android falls back to opening the normal link.
+function getAndroidBrowserIntentUrl(value) {
+  const url = getSafeExternalUrl(value);
+  if (!url) return null;
+  const parsed = new URL(url);
+  const scheme = parsed.protocol.replace(":", "");
+  return `intent://${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}` +
+    `#Intent;scheme=${scheme};package=com.android.chrome;` +
+    `S.browser_fallback_url=${encodeURIComponent(url)};end`;
+}
+
+document.getElementById("liveryStudioLink").addEventListener("click", (event) => {
   document.getElementById("mainNav").classList.remove("open");
+  if (!/Android/i.test(navigator.userAgent)) return;
+  const intentUrl = getAndroidBrowserIntentUrl(data.liveryStudioUrl);
+  if (!intentUrl) return;
+  event.preventDefault();
+  window.location.href = intentUrl;
 });
 document.querySelectorAll(".nav-link:not(.nav-external)").forEach((a) => {
   a.addEventListener("click", (e) => {
