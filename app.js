@@ -1508,21 +1508,27 @@ function getResultPoints(result, scale = defaultData.pointsScale) {
   return scale[result.position - 1] || 0;
 }
 
+// iRacing's results JSON spells these "oldi_rating" / "newi_rating"; -1 means no rating yet.
+// Stored (normalized) rows use startingIRating / irating.
+function firstIRating(row, keys) {
+  for (const key of keys) {
+    const raw = row[key];
+    if (raw == null || raw === "") continue;
+    const rating = Number(raw);
+    if (Number.isFinite(rating) && rating >= 0) return rating;
+  }
+  return null;
+}
+
+const NEW_IRATING_KEYS = ["irating", "iRating", "newi_rating", "newiRating", "new_irating", "new_i_rating"];
+const OLD_IRATING_KEYS = ["startingIRating", "starting_irating", "oldi_rating", "oldiRating", "old_irating", "old_i_rating"];
+
 function getIRatingFromRow(row) {
-  const raw = row.newiRating ?? row.new_irating ?? row.new_i_rating ??
-    row.irating ?? row.iRating ?? row.oldiRating ?? row.old_irating ?? row.old_i_rating;
-  if (raw == null || raw === "") return null;
-  const rating = Number(raw);
-  return Number.isFinite(rating) && rating >= 0 ? rating : null;
+  return firstIRating(row, [...NEW_IRATING_KEYS, ...OLD_IRATING_KEYS]);
 }
 
 function getStartingIRatingFromRow(row) {
-  const raw = row.startingIRating ?? row.starting_irating ??
-    row.oldiRating ?? row.old_irating ?? row.old_i_rating ??
-    row.irating ?? row.iRating ?? row.newiRating ?? row.new_irating ?? row.new_i_rating;
-  if (raw == null || raw === "") return null;
-  const rating = Number(raw);
-  return Number.isFinite(rating) && rating >= 0 ? rating : null;
+  return firstIRating(row, [...OLD_IRATING_KEYS, ...NEW_IRATING_KEYS]);
 }
 
 function getSeasonAverageSoF(season) {
@@ -2081,6 +2087,15 @@ function renderSeeResultsLink(round) {
     data-season-id="${escapeHtml(seasonId)}" data-round-id="${escapeHtml(round.id)}">See race results</a>`;
 }
 
+function renderIRatingChange(row) {
+  const after = getIRatingFromRow(row);
+  const before = getStartingIRatingFromRow(row);
+  if (after == null) return "–";
+  if (before == null || before === after) return after.toLocaleString();
+  const diff = after - before;
+  return `${after.toLocaleString()} <span class="${diff > 0 ? "race-gain" : "race-loss"}">(${diff > 0 ? "+" : ""}${diff})</span>`;
+}
+
 function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const el = document.getElementById("resultDetail");
   const s = season?.schedule.find((x) => x.id === selectedRoundId);
@@ -2140,6 +2155,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
             <details class="result-more-stats">
               <summary>More stats</summary>
               <dl class="result-stats-grid">
+                <div><dt>iRating</dt><dd>${renderIRatingChange(r)}</dd></div>
                 <div><dt>Laps led</dt><dd>${r.lapsLed ?? "–"}</dd></div>
                 <div><dt>Average lap</dt><dd>${formatLapTime(r.averageLapTime)}</dd></div>
                 <div><dt>Best N laps</dt><dd>${escapeHtml(bestNLap)}</dd></div>
