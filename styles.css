@@ -2599,3 +2599,49 @@ input[readonly] {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 0 0.75rem;
 }
+
+.intro-image-heading {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+.intro-image-list {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.intro-image-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.intro-image-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  overflow: hidden;
+}
+
+.intro-image-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.intro-image-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+}
+
+.intro-image-row .btn {
+  flex: none;
+  cursor: pointer;
+}

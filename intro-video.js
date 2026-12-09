@@ -19,6 +19,8 @@ const TIMING_LABELS = [
   ["pf", "Pause before finale"],
   ["fh", "Finale hold"]
 ];
+const IMAGE_DB = "broski_intro_images";
+const IMAGE_MAX = 900;
 const EMOJI_FONT = "'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
 const F = (size) => `italic 800 ${size}px Inter, 'Arial Black', sans-serif`;
 const DISPLAY = (size) => `700 ${size}px Orbitron, Inter, 'Arial Black', sans-serif`;
@@ -43,6 +45,76 @@ export function createIntroVideo(api) {
       // Settings just won't persist.
     }
   };
+
+  // ---------- card images (kept on this device, in IndexedDB) ----------
+  // Keys: "s:<seasonId>" for season blocks ("s:__next" for the placeholder), "r:<seasonId>:<raceId>" for races.
+  const IMAGES = new Map();
+  let dbPromise = null;
+  const openDb = () => {
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(IMAGE_DB, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("images");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return dbPromise;
+  };
+  const dbRun = async (mode, fn) => {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("images", mode);
+      const req = fn(tx.objectStore("images"));
+      tx.oncomplete = () => resolve(req?.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  };
+  async function rememberImage(key, blob) {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    if (IMAGES.has(key)) URL.revokeObjectURL(IMAGES.get(key).url);
+    IMAGES.set(key, { url, img });
+  }
+  function forgetImage(key) {
+    if (IMAGES.has(key)) URL.revokeObjectURL(IMAGES.get(key).url);
+    IMAGES.delete(key);
+  }
+  async function loadImages() {
+    try {
+      const keys = await dbRun("readonly", (store) => store.getAllKeys());
+      const blobs = await dbRun("readonly", (store) => store.getAll());
+      await Promise.all(keys.map((key, i) => rememberImage(String(key), blobs[i]).catch(() => {})));
+    } catch {
+      // No stored images on this device.
+    }
+    if (active && !busy) renderControls();
+  }
+  // Shrink to fit IMAGE_MAX px so the stored copy stays small.
+  async function shrink(file) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, IMAGE_MAX / Math.max(bitmap.width, bitmap.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bitmap.width * scale);
+    c.height = Math.round(bitmap.height * scale);
+    c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+    bitmap.close?.();
+    return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("could not read the image"))), "image/jpeg", 0.88));
+  }
+  async function setImage(key, file) {
+    const blob = await shrink(file);
+    await dbRun("readwrite", (store) => store.put(blob, key));
+    await rememberImage(key, blob);
+  }
+  async function removeImage(key) {
+    await dbRun("readwrite", (store) => store.delete(key));
+    forgetImage(key);
+  }
+  const seasonImageKey = (item) => `s:${item.id}`;
+  const raceImageKey = (race) => `r:${SEASON?.id}:${race.id}`;
+  const imageFor = (key) => IMAGES.get(key)?.img || null;
 
   // ---------- league data → video model ----------
   const shortDate = (race) => {
@@ -272,6 +344,14 @@ export function createIntroVideo(api) {
     return i < c ? [0, 180, 8, 100] : [1912, 180, 8, 100];
   }
 
+  // Draw an image to cover the rect (cropping the overflow); the caller clips.
+  function drawCover(img, X, Y, w, h) {
+    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * s;
+    const dh = img.naturalHeight * s;
+    x.drawImage(img, X + (w - dw) / 2, Y + (h - dh) / 2, dw, dh);
+  }
+
   function roundCard(item, i, rect, alpha) {
     const [X, Y, w, h] = rect;
     if (w < 14) return;
@@ -291,13 +371,24 @@ export function createIntroVideo(api) {
     x.stroke();
     x.setLineDash([]);
     x.clip();
-    x.fillStyle = `${col}33`;
+    const img = imageFor(seasonImageKey(item));
+    if (img) {
+      drawCover(img, X, Y, w, h);
+      x.fillStyle = "rgba(3,8,18,.35)";
+      x.fillRect(X, Y, w, h);
+    }
+    x.fillStyle = `${col}${img ? "1a" : "33"}`;
     x.fillRect(X, Y, w, h);
     x.textAlign = "center";
     x.textBaseline = "middle";
     x.fillStyle = col;
     x.font = DISPLAY(Math.min(w * 0.42, h * 0.28));
+    if (img) {
+      x.shadowColor = "rgba(0,0,0,.9)";
+      x.shadowBlur = 18;
+    }
     x.fillText(item.big, X + w / 2, Y + h * 0.3, w * 0.86);
+    x.shadowBlur = 0;
     const ta = Math.max(0, Math.min(1, (h - 250) / 200));
     if (ta > 0) {
       x.globalAlpha = alpha * ta;
@@ -503,6 +594,16 @@ export function createIntroVideo(api) {
         x.roundRect(X, gm.Y0, gm.W0, gm.H0, 24);
         x.fillStyle = hit ? "rgba(255,207,61,.14)" : "rgba(11,22,48,.55)";
         x.fill();
+        const img = imageFor(raceImageKey(race));
+        if (img) {
+          // The path survives save/restore, so the outline below still strokes this tile.
+          x.save();
+          x.clip();
+          drawCover(img, X, gm.Y0, gm.W0, gm.H0);
+          x.fillStyle = hit ? "rgba(40,30,0,.35)" : "rgba(3,8,18,.5)";
+          x.fillRect(X, gm.Y0, gm.W0, gm.H0);
+          x.restore();
+        }
         x.strokeStyle = col;
         x.lineWidth = hit ? 7 : 5;
         x.shadowColor = col;
@@ -511,6 +612,10 @@ export function createIntroVideo(api) {
         x.shadowBlur = 0;
         x.textAlign = "center";
         x.textBaseline = "middle";
+        if (img) {
+          x.shadowColor = "rgba(0,0,0,.9)";
+          x.shadowBlur = 10;
+        }
         x.fillStyle = textCol;
         x.font = DISPLAY(gm.W0 * 0.36);
         x.fillText(`R${race.round.round}`, X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.36, gm.W0 - 10);
@@ -679,6 +784,7 @@ export function createIntroVideo(api) {
         $(box).append(button);
       });
     };
+    renderImageRows();
     chipList(RACES[r]?.facts.highlights || [], "h", "introHighlights", "hi");
     chipList(RACES[r]?.facts.incidents || [], "i", "introIncidents", "inc");
 
@@ -691,7 +797,56 @@ export function createIntroVideo(api) {
     }
   }
 
+  function renderImageRows() {
+    const row = (key, label) => {
+      const entry = IMAGES.get(key);
+      const k = api.escapeHtml(key);
+      return `<div class="intro-image-row">
+        <span class="intro-image-thumb">${entry ? `<img src="${entry.url}" alt="" />` : ""}</span>
+        <span class="intro-image-label">${api.escapeHtml(label)}</span>
+        <label class="btn small ghost">${entry ? "Replace" : "Upload"}<input type="file" accept="image/*" hidden data-image-key="${k}" /></label>
+        ${entry ? `<button type="button" class="btn small ghost" data-image-remove="${k}">Remove</button>` : ""}
+      </div>`;
+    };
+    $("introSeasonImages").innerHTML = ITEMS.map((item) => row(seasonImageKey(item), `${item.big} · ${item.name}`)).join("");
+    $("introRaceImages").innerHTML = RACES.length
+      ? RACES.map((race) => row(raceImageKey(race), `R${race.round.round} · ${race.round.track || ""}`)).join("")
+      : '<span class="muted small">No races in this season yet.</span>';
+  }
+
+  function initImageControls() {
+    const box = $("introImages");
+    box.addEventListener("change", async (event) => {
+      const input = event.target.closest("input[data-image-key]");
+      const file = input?.files?.[0];
+      if (!file) return;
+      if (!file.type.startsWith("image/")) {
+        msg("That file isn't an image.");
+        return;
+      }
+      msg("Adding image…");
+      try {
+        await setImage(input.dataset.imageKey, file);
+        msg("");
+      } catch (error) {
+        msg(`Could not add the image: ${error.message || error}`);
+      }
+      if (!busy) renderControls();
+    });
+    box.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-image-remove]");
+      if (!button) return;
+      try {
+        await removeImage(button.dataset.imageRemove);
+      } catch (error) {
+        msg(`Could not remove the image: ${error.message || error}`);
+      }
+      if (!busy) renderControls();
+    });
+  }
+
   function initControls() {
+    initImageControls();
     const timing = $("introTiming");
     TIMING_LABELS.forEach(([key, label]) => {
       const wrapEl = document.createElement("div");
@@ -977,6 +1132,7 @@ export function createIntroVideo(api) {
   }
 
   initControls();
+  loadImages();
 
   return {
     // Called when the Admin "Intro video" tab is shown or hidden.
