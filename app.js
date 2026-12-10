@@ -2221,15 +2221,16 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", vi
     </article>`);
   };
   add("Race winner", getRaceLeaders(rows, (row) => row.position, "min"), () => "1st place", true);
+  // Good highlights (green) first, then the bad ones (red).
   const gainers = getRaceLeaders(rows, (row) => row.positionsGained, "max");
   if (gainers?.score > 0) add("Most positions gained", gainers, (score) => `+${score} places`, false, "gain");
+  add("Fastest lap", getRaceLeaders(rows, (row) => row.bestLapTime, "min"), formatLapTime, false, "gain");
+  add("Fewest incidents", getRaceLeaders(rows, (row) => row.incidents, "min"), (score) => `${score} incidents`, false, "gain");
   const positionsLost = getRaceLeaders(rows, (row) => row.positionsGained, "min");
   if (positionsLost?.score < 0) {
     add("Most positions lost", positionsLost, (score) => `${Math.abs(score)} places`, false, "loss");
   }
-  add("Most incidents", getRaceLeaders(rows, (row) => row.incidents), (score) => `${score} incidents`);
-  add("Fastest lap", getRaceLeaders(rows, (row) => row.bestLapTime, "min"), formatLapTime);
-  add("Fewest incidents", getRaceLeaders(rows, (row) => row.incidents, "min"), (score) => `${score} incidents`);
+  add("Most incidents", getRaceLeaders(rows, (row) => row.incidents), (score) => `${score} incidents`, false, "loss");
   const headingActions = isHome
     ? `<div class="race-highlights-actions">${renderSeeResultsLink(videoRound)}${videoRound ? renderRaceVideoLink(videoRound) : ""}</div>`
     : videoRound ? renderRaceVideoLink(videoRound) : "";
