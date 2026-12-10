@@ -2,6 +2,7 @@ import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./fireba
 import { createIntroVideo } from "./intro-video.js";
 import { createNotifications, splitMentions, mentionsName } from "./notifications.js";
 import { attachMentionAutocomplete } from "./mentions.js";
+import { IRACING_TRACKS, trackConfigs, trackMapSvg } from "./track-maps.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
@@ -12,33 +13,33 @@ const LOCAL_KEY = "broski_league_data_v1";
 const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";
 const HUB_NAME_KEY = "broski_group_chat_display_name_v1";
 const VISITOR_NAME_KEY = "broski_visitor_name_v1";
-const DEMO_SEASON_ID = "season-original-demo-2025-26";
+const DEMO_SEASON_ID = "season-demo-2027-bmw-m2";
+// Built by the "Restore original demo season" button: weekly races at 8:30 pm in the admin's time zone.
+const DEMO_SEASON = {
+  label: "2027 BMW M2 Cup",
+  firstRaceDate: "2027-01-06",
+  raceTime: "20:30",
+  cars: ["BMW M2 Racing (G87)"],
+  rounds: [
+    { track: "Lime Rock Park", config: "Grand Prix" },
+    { track: "Okayama International Circuit", config: "Full Course" },
+    { track: "Oulton Park Circuit", config: "International" },
+    { track: "Virginia International Raceway", config: "Full Course" },
+    { track: "Snetterton Circuit", config: "300" }
+  ]
+};
 const HUB_CHAT_PAGE_SIZE = 50;
 
-// ---------- Home banner and track maps ----------
+// ---------- Home banner ----------
 // Stored as small data-URL images in league/{doc} (admin-writable, public-read),
 // so no Storage bucket is needed. Firestore caps a doc at 1 MiB.
 const BANNER_DOC_ID = "homeBanner";
 const BANNER_CACHE_KEY = "broski_home_banner_v1";
-const TRACK_MAP_CACHE_PREFIX = "broski_track_map_v1:";
 const MEDIA_MAX_CHARS = 760_000;
 const TRACK_MAP_FALLBACK_SVG = `<svg class="track-map-fallback" viewBox="0 0 200 110" aria-hidden="true">
   <path class="road" d="M34 82 C12 80 10 44 32 38 L118 24 C152 18 182 30 186 54 C190 78 166 92 136 88 L104 84 C88 82 84 68 70 70 C58 72 54 84 34 82 Z"/>
   <path class="lane" d="M34 82 C12 80 10 44 32 38 L118 24 C152 18 182 30 186 54 C190 78 166 92 136 88 L104 84 C88 82 84 68 70 70 C58 72 54 84 34 82 Z"/>
 </svg>`;
-const trackMapMemory = new Map();
-const trackMapLoading = new Map();
-
-function trackMapKey(track, config) {
-  return `${track || ""} ${config || ""}`
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 120);
-}
-
 function isImageDataUrl(value) {
   return typeof value === "string" && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value);
 }
@@ -92,70 +93,6 @@ async function encodeBannerImage(file) {
   throw new Error("That picture is too large even after shrinking it. Try a smaller one.");
 }
 
-// Turns any track map picture into a white outline on transparency, cropped and thickened,
-// so it glows on the dark Next Race card whatever colours the source used.
-async function encodeTrackMapImage(file) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
-  const source = newCanvas(bitmap.width * scale, bitmap.height * scale);
-  const sctx = source.getContext("2d", { willReadFrequently: true });
-  sctx.drawImage(bitmap, 0, 0, source.width, source.height);
-  const { width: w, height: h } = source;
-  const image = sctx.getImageData(0, 0, w, h);
-  const px = image.data;
-  const lum = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-
-  const borderLums = [];
-  let borderTransparent = 0;
-  const sample = (x, y) => {
-    const i = (y * w + x) * 4;
-    if (px[i + 3] < 128) borderTransparent += 1;
-    else borderLums.push(lum(i));
-  };
-  for (let x = 0; x < w; x += 2) { sample(x, 0); sample(x, h - 1); }
-  for (let y = 0; y < h; y += 2) { sample(0, y); sample(w - 1, y); }
-  const useAlpha = borderTransparent > borderLums.length;
-  borderLums.sort((a, b) => a - b);
-  const bgLum = borderLums[Math.floor(borderLums.length / 2)] ?? 255;
-
-  let minX = w, minY = h, maxX = -1, maxY = -1;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      const alpha = px[i + 3] / 255;
-      const mask = useAlpha
-        ? alpha
-        : Math.min(1, Math.max(0, (Math.abs(lum(i) - bgLum) - 28) / 70)) * alpha;
-      px[i] = px[i + 1] = px[i + 2] = 255;
-      px[i + 3] = Math.round(mask * 255);
-      if (mask > 0.2) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  if (maxX < 0) throw new Error("Couldn't find a track outline in that picture.");
-  sctx.putImageData(image, 0, 0);
-
-  const cropW = maxX - minX + 1;
-  const cropH = maxY - minY + 1;
-  const radius = Math.max(1, Math.round(Math.max(cropW, cropH) / 170));
-  const pad = radius + 2;
-  const out = newCanvas(cropW + pad * 2, cropH + pad * 2);
-  const octx = out.getContext("2d");
-  for (let dx = -radius; dx <= radius; dx++) {
-    for (let dy = -radius; dy <= radius; dy++) {
-      if (dx * dx + dy * dy > radius * radius) continue;
-      octx.drawImage(source, minX, minY, cropW, cropH, pad + dx, pad + dy, cropW, cropH);
-    }
-  }
-  const url = out.toDataURL("image/png");
-  if (url.length > MEDIA_MAX_CHARS) throw new Error("That track map is too detailed to save. Try a simpler outline.");
-  return url;
-}
-
 function showHomeBanner(dataUrl) {
   const hero = document.getElementById("homeHero");
   const img = document.getElementById("homeHeroImg");
@@ -197,59 +134,9 @@ async function refreshHomeBanner() {
   }
 }
 
-// undefined = not looked up yet, "" = no map for this track.
-function cachedTrackMap(key) {
-  if (!key) return "";
-  if (trackMapMemory.has(key)) return trackMapMemory.get(key);
-  let stored = null;
-  try {
-    stored = localStorage.getItem(TRACK_MAP_CACHE_PREFIX + key);
-  } catch {
-    stored = null;
-  }
-  // A stored copy shows straight away; it's still re-checked once per visit.
-  if (isImageDataUrl(stored)) {
-    if (!trackMapLoading.has(key)) loadTrackMap(key).catch(() => {});
-    return stored;
-  }
-  return undefined;
-}
-
-function loadTrackMap(key) {
-  if (!trackMapLoading.has(key)) {
-    const pending = readLeagueMedia(`trackmap-${key}`)
-      .then((value) => {
-        const url = isImageDataUrl(value?.dataUrl) ? value.dataUrl : "";
-        const changed = trackMapMemory.get(key) !== url;
-        trackMapMemory.set(key, url);
-        cacheSet(TRACK_MAP_CACHE_PREFIX + key, url);
-        if (changed) updateNextRaceMap(key, url);
-        return url;
-      })
-      .catch((error) => {
-        trackMapLoading.delete(key);
-        console.error("Could not load the track map", error);
-        return "";
-      });
-    trackMapLoading.set(key, pending);
-  }
-  return trackMapLoading.get(key);
-}
-
-function renderTrackMapImg(url, track) {
-  return `<img src="${url}" alt="${escapeHtml(track || "Track")} map" />`;
-}
-
-function updateNextRaceMap(key, url) {
-  const el = document.querySelector("#nextRaceCard .next-race-map");
-  if (!el || el.dataset.trackMap !== key) return;
-  const track = document.querySelector("#nextRaceCard h3")?.textContent.replace(/^R\d+ · /, "") || "";
-  el.classList.toggle("has-map", Boolean(url));
-  el.innerHTML = url ? renderTrackMapImg(url, track) : TRACK_MAP_FALLBACK_SVG;
-}
-
-function fillNextRaceMap(key) {
-  loadTrackMap(key).then((url) => updateNextRaceMap(key, url));
+// Built-in outline for iRacing's included tracks; anything else gets the generic shape.
+function renderTrackMap(track, config) {
+  return trackMapSvg(track, config) || TRACK_MAP_FALLBACK_SVG;
 }
 
 const defaultData = {
@@ -317,38 +204,6 @@ const defaultData = {
   activeSeasonId: "season-current"
 };
 
-const BASE_IRACING_TRACKS = [
-  "Autodromo de Navarra",
-  "Circuit de Lédenon",
-  "Virginia International Raceway",
-  "Rudskogen Motorsenter",
-  "Motorsport Arena Oschersleben",
-  "Winton Motor Raceway",
-  "Wild West Motorsports Park",
-  "Tsukuba Circuit",
-  "Charlotte Motor Speedway",
-  "Limaland Motorsports Park",
-  "Lanier National Speedway (Dirt)",
-  "Snetterton Circuit",
-  "USA International Speedway (Asphalt)",
-  "Southern National Motorsports Park",
-  "Daytona Rallycross",
-  "Oran Park Raceway",
-  "Thompson Speedway Motorsports Park",
-  "South Boston Speedway",
-  "Oulton Park Circuit",
-  "Okayama International Circuit",
-  "Phoenix Raceway",
-  "Concord Speedway",
-  "Oxford Plains Speedway",
-  "Lanier National Speedway (Asphalt)",
-  "USA International Speedway (Dirt)",
-  "Lime Rock Park",
-  "Summit Point Raceway",
-  "Centripetal Circuit",
-  "Langley Speedway"
-];
-
 const BASE_IRACING_CARS = [
   "BMW M2 Racing (G87)",
   "FIA Cross Car",
@@ -393,7 +248,17 @@ function populateDatalist(id, values) {
   });
 }
 
-populateDatalist("baseTrackOptions", BASE_IRACING_TRACKS);
+populateDatalist("baseTrackOptions", IRACING_TRACKS.map((track) => track.name));
+
+// The configuration box suggests the layouts of whichever track is entered.
+function fillConfigOptions(id, track) {
+  const datalist = document.getElementById(id);
+  const configs = trackConfigs(track);
+  if (datalist.dataset.track === configs.join("|")) return;
+  datalist.dataset.track = configs.join("|");
+  datalist.replaceChildren();
+  populateDatalist(id, configs);
+}
 populateDatalist("baseCarOptions", BASE_IRACING_CARS);
 
 function normalizeSeasonCars(cars) {
@@ -2054,8 +1919,6 @@ function renderHome() {
   const scheduleLink = `<a href="#schedule" class="btn small ghost next-race-schedule">View Schedule</a>`;
   document.getElementById("nextRaceHeading").textContent = upcoming ? `Next Race · Round ${upcoming.round}` : "Next Race";
   if (upcoming) {
-    const mapKey = trackMapKey(upcoming.track, upcoming.config);
-    const knownMap = cachedTrackMap(mapKey);
     card.innerHTML = `<div class="next-race-info">
         <h3>R${upcoming.round} · ${escapeHtml(upcoming.track)}</h3>
         ${upcoming.config ? `<div class="meta">${escapeHtml(upcoming.config)}</div>` : ""}
@@ -2064,11 +1927,8 @@ function renderHome() {
       </div>
       <div class="next-race-side">
         <span class="badge upcoming">Upcoming</span>
-        <div class="next-race-map${knownMap ? " has-map" : ""}" data-track-map="${escapeHtml(mapKey)}">
-          ${knownMap ? renderTrackMapImg(knownMap, upcoming.track) : TRACK_MAP_FALLBACK_SVG}
-        </div>
+        <div class="next-race-map">${renderTrackMap(upcoming.track, upcoming.config)}</div>
       </div>`;
-    if (knownMap === undefined) fillNextRaceMap(mapKey);
   } else if (data.activeSeasonId === null) {
     card.innerHTML = `<div class="next-race-info"><h3>No current season</h3><div class="meta">Add a season and make it current in Admin</div></div>`;
   } else {
@@ -2962,7 +2822,6 @@ function fillAdminForms() {
   };
   const loadEditAndMap = () => {
     loadEdit();
-    document.getElementById("trackMapStatus").textContent = "";
     renderTrackMapAdmin();
   };
   editSel.onchange = loadEditAndMap;
@@ -3549,30 +3408,38 @@ document.getElementById("restoreDemoSeasonBtn").addEventListener("click", async 
   if (data.seasons.some((season) => season.id === DEMO_SEASON_ID)) {
     return alert("The original demo season is already in your season list. Select it and choose Make current if you want to use it.");
   }
-  if (!confirm("Restore the built-in 2025–26 demo season with its sample schedule and results, and make it current? Existing seasons will be kept.")) return;
+  if (!confirm(`Add the ${DEMO_SEASON.label} demo season (${DEMO_SEASON.rounds.length} rounds in the ${DEMO_SEASON.cars.join(", ")}, weekly from 6 January 2027 at 8:30 pm your time) and make it current? Existing seasons will be kept.`)) return;
 
   const previousActiveSeasonId = data.activeSeasonId;
   const previousAdminSeasonId = adminSeasonId;
-  const schedule = defaultData.schedule.map((round) => ({
-    ...structuredClone(round),
-    id: `${DEMO_SEASON_ID}-r${round.round}`
-  }));
-  const results = {};
-  defaultData.schedule.forEach((round) => {
-    const entries = defaultData.results[round.id];
-    if (entries) results[`${DEMO_SEASON_ID}-r${round.round}`] = structuredClone(entries);
+  const timeZone = getLocalTimeZone();
+  const schedule = DEMO_SEASON.rounds.map((item, index) => {
+    const round = index + 1;
+    const date = getWeeklyRaceDate(DEMO_SEASON.firstRaceDate, round);
+    return {
+      id: `${DEMO_SEASON_ID}-r${round}`,
+      round,
+      date,
+      time: DEMO_SEASON.raceTime,
+      timeZone,
+      startAt: getRaceStartAt(date, DEMO_SEASON.raceTime, timeZone),
+      track: item.track,
+      config: item.config,
+      status: "upcoming"
+    };
   });
+  const results = {};
   const season = {
     id: DEMO_SEASON_ID,
-    label: defaultData.seasonLabel,
+    label: DEMO_SEASON.label,
     schedule,
     results,
-    cars: [],
+    cars: [...DEMO_SEASON.cars],
     pointsScale: structuredClone(defaultData.pointsScale),
     drops: defaultData.drops,
-    firstRaceDate: schedule[0]?.date || "",
-    raceTime: "",
-    timeZone: getLocalTimeZone(),
+    firstRaceDate: DEMO_SEASON.firstRaceDate,
+    raceTime: DEMO_SEASON.raceTime,
+    timeZone,
     createdAt: Date.now()
   };
   try {
@@ -3614,7 +3481,7 @@ document.getElementById("restoreDemoSeasonBtn").addEventListener("click", async 
   selectedRoundId = null;
   refreshAll();
   fillAdminForms();
-  alert("The built-in demo season was restored and is now current. Your existing seasons were kept.");
+  alert(`The ${DEMO_SEASON.label} demo season was added and is now current. Your existing seasons were kept.`);
 });
 document.getElementById("newSeasonLabel").addEventListener("input", updateSeasonSetupButton);
 document.getElementById("adminSeasonSelect").addEventListener("change", (event) => {
@@ -4153,78 +4020,23 @@ document.getElementById("bannerRemoveBtn").addEventListener("click", async () =>
   }
 });
 
-function currentAdminTrackMapKey() {
-  return trackMapKey(document.getElementById("editTrack").value.trim(), document.getElementById("editConfig").value.trim());
-}
-
-async function renderTrackMapAdmin() {
+function renderTrackMapAdmin() {
+  const track = document.getElementById("editTrack").value.trim();
+  fillConfigOptions("editConfigOptions", track);
   const preview = document.getElementById("trackMapPreview");
-  const uploadInput = document.getElementById("trackMapFile");
-  const removeBtn = document.getElementById("trackMapRemoveBtn");
-  const key = currentAdminTrackMapKey();
-  const hasTrack = Boolean(document.getElementById("editTrack").value.trim());
-  uploadInput.disabled = !hasTrack;
-  removeBtn.disabled = true;
-  if (!hasTrack) {
+  if (!track) {
     preview.className = "track-map-preview";
     preview.innerHTML = `<span class="muted small">Pick a round with a track first.</span>`;
     return;
   }
-  const known = cachedTrackMap(key);
-  const url = known === undefined ? await loadTrackMap(key) : known;
-  if (key !== currentAdminTrackMapKey()) return;
-  preview.className = `track-map-preview${url ? " has-map" : ""}`;
-  preview.innerHTML = url ? renderTrackMapImg(url, document.getElementById("editTrack").value) : TRACK_MAP_FALLBACK_SVG;
-  removeBtn.disabled = !url;
+  preview.className = "track-map-preview";
+  preview.innerHTML = renderTrackMap(track, document.getElementById("editConfig").value.trim());
 }
 
-document.getElementById("editTrack").addEventListener("change", () => renderTrackMapAdmin());
-document.getElementById("editConfig").addEventListener("change", () => renderTrackMapAdmin());
-
-document.getElementById("trackMapFile").addEventListener("change", async (event) => {
-  const input = event.target;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file) return;
-  const key = currentAdminTrackMapKey();
-  const label = [document.getElementById("editTrack").value.trim(), document.getElementById("editConfig").value.trim()]
-    .filter(Boolean)
-    .join(" · ");
-  const status = document.getElementById("trackMapStatus");
-  status.classList.remove("error");
-  status.textContent = "Saving track map…";
-  try {
-    const url = await encodeTrackMapImage(file);
-    await writeLeagueMedia(`trackmap-${key}`, url);
-    trackMapMemory.set(key, url);
-    trackMapLoading.set(key, Promise.resolve(url));
-    cacheSet(TRACK_MAP_CACHE_PREFIX + key, url);
-    status.textContent = `Saved for ${label}.`;
-    renderTrackMapAdmin();
-    renderHome();
-  } catch (error) {
-    console.error("Could not save the track map", error);
-    status.classList.add("error");
-    status.textContent = `Could not save the track map: ${error.message || String(error)}`;
-  }
-});
-
-document.getElementById("trackMapRemoveBtn").addEventListener("click", async () => {
-  const key = currentAdminTrackMapKey();
-  const status = document.getElementById("trackMapStatus");
-  status.classList.remove("error");
-  try {
-    await writeLeagueMedia(`trackmap-${key}`, "");
-    trackMapMemory.set(key, "");
-    trackMapLoading.set(key, Promise.resolve(""));
-    cacheSet(TRACK_MAP_CACHE_PREFIX + key, "");
-    status.textContent = "Track map removed.";
-    renderTrackMapAdmin();
-    renderHome();
-  } catch (error) {
-    status.classList.add("error");
-    status.textContent = `Could not remove the track map: ${error.message || String(error)}`;
-  }
+document.getElementById("editTrack").addEventListener("input", () => renderTrackMapAdmin());
+document.getElementById("editConfig").addEventListener("input", () => renderTrackMapAdmin());
+document.getElementById("newRoundTrack").addEventListener("input", (event) => {
+  fillConfigOptions("newRoundConfigOptions", event.target.value);
 });
 
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
@@ -4599,6 +4411,7 @@ document.getElementById("addRoundBtn").addEventListener("click", async () => {
   await saveScheduleItem(item, season);
   document.getElementById("newRoundTrack").value = "";
   document.getElementById("newRoundConfig").value = "";
+  fillConfigOptions("newRoundConfigOptions", "");
   refreshAll();
   fillAdminForms();
   alert(`Round ${round} added.`);

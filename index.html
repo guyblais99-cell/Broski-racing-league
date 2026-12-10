@@ -694,7 +694,8 @@
               </div>
               <div class="form-row">
                 <label for="newRoundConfig">Track configuration</label>
-                <input type="text" id="newRoundConfig" maxlength="100" />
+                <input type="text" id="newRoundConfig" list="newRoundConfigOptions" maxlength="100" autocomplete="off" placeholder="Pick a track, then a layout" />
+                <datalist id="newRoundConfigOptions"></datalist>
               </div>
               <p class="muted small">Suggestions are iRacing’s included content; custom names are allowed.</p>
               <datalist id="baseTrackOptions"></datalist>
@@ -727,22 +728,13 @@
               </div>
               <div class="form-row">
                 <label for="editConfig">Track configuration</label>
-                <input type="text" id="editConfig" />
+                <input type="text" id="editConfig" list="editConfigOptions" autocomplete="off" />
+                <datalist id="editConfigOptions"></datalist>
               </div>
               <div class="form-row track-map-admin">
                 <span class="form-label">Track map</span>
-                <div class="track-map-admin-row">
-                  <div class="track-map-preview" id="trackMapPreview"></div>
-                  <div class="track-map-admin-actions">
-                    <label class="btn small ghost file-label">
-                      Upload map
-                      <input type="file" id="trackMapFile" accept="image/*" hidden />
-                    </label>
-                    <button type="button" class="btn small ghost" id="trackMapRemoveBtn">Remove</button>
-                  </div>
-                </div>
-                <p class="muted small">Shown beside the Next Race on the home page and used for every round at this track and configuration. A plain outline on a white or transparent background works best: it is turned into a glowing white line automatically.</p>
-                <p class="muted small" id="trackMapStatus" role="status" aria-live="polite"></p>
+                <div class="track-map-preview" id="trackMapPreview"></div>
+                <p class="muted small">Drawn automatically for iRacing’s included tracks and shown beside the Next Race on the home page. Custom tracks get a generic outline. Track outlines © OpenStreetMap contributors.</p>
               </div>
               <div class="form-row">
                 <label for="editStatus">Status</label>
