@@ -15,6 +15,243 @@ const VISITOR_NAME_KEY = "broski_visitor_name_v1";
 const DEMO_SEASON_ID = "season-original-demo-2025-26";
 const HUB_CHAT_PAGE_SIZE = 50;
 
+// ---------- Home banner and track maps ----------
+// Stored as small data-URL images in league/{doc} (admin-writable, public-read),
+// so no Storage bucket is needed. Firestore caps a doc at 1 MiB.
+const BANNER_DOC_ID = "homeBanner";
+const BANNER_CACHE_KEY = "broski_home_banner_v1";
+const TRACK_MAP_CACHE_PREFIX = "broski_track_map_v1:";
+const MEDIA_MAX_CHARS = 760_000;
+const TRACK_MAP_FALLBACK_SVG = `<svg class="track-map-fallback" viewBox="0 0 200 110" aria-hidden="true">
+  <path class="road" d="M34 82 C12 80 10 44 32 38 L118 24 C152 18 182 30 186 54 C190 78 166 92 136 88 L104 84 C88 82 84 68 70 70 C58 72 54 84 34 82 Z"/>
+  <path class="lane" d="M34 82 C12 80 10 44 32 38 L118 24 C152 18 182 30 186 54 C190 78 166 92 136 88 L104 84 C88 82 84 68 70 70 C58 72 54 84 34 82 Z"/>
+</svg>`;
+const trackMapMemory = new Map();
+const trackMapLoading = new Map();
+
+function trackMapKey(track, config) {
+  return `${track || ""} ${config || ""}`
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120);
+}
+
+function isImageDataUrl(value) {
+  return typeof value === "string" && /^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(value);
+}
+
+async function readLeagueMedia(id) {
+  if (useFirebase) {
+    const snap = await getDoc(doc(db, "league", id));
+    return snap.exists() ? snap.data() : null;
+  }
+  try {
+    return JSON.parse(localStorage.getItem(`broski_media_${id}`) || "null");
+  } catch {
+    return null;
+  }
+}
+
+async function writeLeagueMedia(id, dataUrl) {
+  const value = { dataUrl, updatedAt: Date.now() };
+  if (useFirebase) await setDoc(doc(db, "league", id), value);
+  else localStorage.setItem(`broski_media_${id}`, JSON.stringify(value));
+}
+
+function cacheSet(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    // Storage full or blocked; the image still shows from memory.
+  }
+}
+
+function newCanvas(width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  return canvas;
+}
+
+async function encodeBannerImage(file) {
+  const bitmap = await createImageBitmap(file);
+  let width = Math.min(1800, bitmap.width);
+  let quality = 0.82;
+  for (let attempt = 0; attempt < 7; attempt++) {
+    const canvas = newCanvas(width, (bitmap.height * width) / bitmap.width);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL("image/jpeg", quality);
+    if (url.length <= MEDIA_MAX_CHARS) return url;
+    width *= 0.82;
+    quality = Math.max(0.6, quality - 0.05);
+  }
+  throw new Error("That picture is too large even after shrinking it. Try a smaller one.");
+}
+
+// Turns any track map picture into a white outline on transparency, cropped and thickened,
+// so it glows on the dark Next Race card whatever colours the source used.
+async function encodeTrackMapImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+  const source = newCanvas(bitmap.width * scale, bitmap.height * scale);
+  const sctx = source.getContext("2d", { willReadFrequently: true });
+  sctx.drawImage(bitmap, 0, 0, source.width, source.height);
+  const { width: w, height: h } = source;
+  const image = sctx.getImageData(0, 0, w, h);
+  const px = image.data;
+  const lum = (i) => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+
+  const borderLums = [];
+  let borderTransparent = 0;
+  const sample = (x, y) => {
+    const i = (y * w + x) * 4;
+    if (px[i + 3] < 128) borderTransparent += 1;
+    else borderLums.push(lum(i));
+  };
+  for (let x = 0; x < w; x += 2) { sample(x, 0); sample(x, h - 1); }
+  for (let y = 0; y < h; y += 2) { sample(0, y); sample(w - 1, y); }
+  const useAlpha = borderTransparent > borderLums.length;
+  borderLums.sort((a, b) => a - b);
+  const bgLum = borderLums[Math.floor(borderLums.length / 2)] ?? 255;
+
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const alpha = px[i + 3] / 255;
+      const mask = useAlpha
+        ? alpha
+        : Math.min(1, Math.max(0, (Math.abs(lum(i) - bgLum) - 28) / 70)) * alpha;
+      px[i] = px[i + 1] = px[i + 2] = 255;
+      px[i + 3] = Math.round(mask * 255);
+      if (mask > 0.2) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) throw new Error("Couldn't find a track outline in that picture.");
+  sctx.putImageData(image, 0, 0);
+
+  const cropW = maxX - minX + 1;
+  const cropH = maxY - minY + 1;
+  const radius = Math.max(1, Math.round(Math.max(cropW, cropH) / 170));
+  const pad = radius + 2;
+  const out = newCanvas(cropW + pad * 2, cropH + pad * 2);
+  const octx = out.getContext("2d");
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      if (dx * dx + dy * dy > radius * radius) continue;
+      octx.drawImage(source, minX, minY, cropW, cropH, pad + dx, pad + dy, cropW, cropH);
+    }
+  }
+  const url = out.toDataURL("image/png");
+  if (url.length > MEDIA_MAX_CHARS) throw new Error("That track map is too detailed to save. Try a simpler outline.");
+  return url;
+}
+
+function showHomeBanner(dataUrl) {
+  const hero = document.getElementById("homeHero");
+  const img = document.getElementById("homeHeroImg");
+  if (!hero || !img) return;
+  if (dataUrl) {
+    img.src = dataUrl;
+    img.hidden = false;
+  } else {
+    img.removeAttribute("src");
+    img.hidden = true;
+  }
+  hero.classList.toggle("has-image", Boolean(dataUrl));
+  const preview = document.getElementById("bannerPreview");
+  if (preview) {
+    preview.innerHTML = dataUrl
+      ? `<img src="${dataUrl}" alt="Current home page banner" />`
+      : `<span class="muted small">Using the default banner.</span>`;
+  }
+}
+
+function showCachedHomeBanner() {
+  let cached = "";
+  try {
+    cached = localStorage.getItem(BANNER_CACHE_KEY) || "";
+  } catch {
+    cached = "";
+  }
+  showHomeBanner(isImageDataUrl(cached) ? cached : "");
+}
+
+async function refreshHomeBanner() {
+  try {
+    const value = await readLeagueMedia(BANNER_DOC_ID);
+    const url = isImageDataUrl(value?.dataUrl) ? value.dataUrl : "";
+    showHomeBanner(url);
+    cacheSet(BANNER_CACHE_KEY, url);
+  } catch (error) {
+    console.error("Could not load the home banner", error);
+  }
+}
+
+// undefined = not looked up yet, "" = no map for this track.
+function cachedTrackMap(key) {
+  if (!key) return "";
+  if (trackMapMemory.has(key)) return trackMapMemory.get(key);
+  let stored = null;
+  try {
+    stored = localStorage.getItem(TRACK_MAP_CACHE_PREFIX + key);
+  } catch {
+    stored = null;
+  }
+  // A stored copy shows straight away; it's still re-checked once per visit.
+  if (isImageDataUrl(stored)) {
+    if (!trackMapLoading.has(key)) loadTrackMap(key).catch(() => {});
+    return stored;
+  }
+  return undefined;
+}
+
+function loadTrackMap(key) {
+  if (!trackMapLoading.has(key)) {
+    const pending = readLeagueMedia(`trackmap-${key}`)
+      .then((value) => {
+        const url = isImageDataUrl(value?.dataUrl) ? value.dataUrl : "";
+        const changed = trackMapMemory.get(key) !== url;
+        trackMapMemory.set(key, url);
+        cacheSet(TRACK_MAP_CACHE_PREFIX + key, url);
+        if (changed) updateNextRaceMap(key, url);
+        return url;
+      })
+      .catch((error) => {
+        trackMapLoading.delete(key);
+        console.error("Could not load the track map", error);
+        return "";
+      });
+    trackMapLoading.set(key, pending);
+  }
+  return trackMapLoading.get(key);
+}
+
+function renderTrackMapImg(url, track) {
+  return `<img src="${url}" alt="${escapeHtml(track || "Track")} map" />`;
+}
+
+function updateNextRaceMap(key, url) {
+  const el = document.querySelector("#nextRaceCard .next-race-map");
+  if (!el || el.dataset.trackMap !== key) return;
+  const track = document.querySelector("#nextRaceCard h3")?.textContent.replace(/^R\d+ · /, "") || "";
+  el.classList.toggle("has-map", Boolean(url));
+  el.innerHTML = url ? renderTrackMapImg(url, track) : TRACK_MAP_FALLBACK_SVG;
+}
+
+function fillNextRaceMap(key) {
+  loadTrackMap(key).then((url) => updateNextRaceMap(key, url));
+}
+
 const defaultData = {
   leagueName: "Broski Racing League",
   liveryStudioUrl: "",
@@ -1796,8 +2033,8 @@ function showSection(id, addHistoryEntry = false) {
     history.pushState({ section: id }, "", `#${id}`);
   }
   document.querySelectorAll(".section").forEach((s) => s.classList.toggle("active", s.id === id));
-  document.querySelectorAll(".nav-link").forEach((a) => a.classList.toggle("active", a.dataset.section === id));
-  document.getElementById("mainNav").classList.remove("open");
+  document.querySelectorAll(".nav-link, .tab-link[data-section]").forEach((a) => a.classList.toggle("active", a.dataset.section === id));
+  setMainNavOpen(false);
   if (id === "admin") renderAdmin();
   introVideo?.setActive(id === "admin" && !!document.querySelector('.admin-tab.active[data-admin-tab="intro"]'));
   if (id === "hub") {
@@ -1814,15 +2051,28 @@ function renderHome() {
     .filter((s) => s.status === "upcoming")
     .sort((a, b) => (a.startAt || a.date).localeCompare(b.startAt || b.date))[0];
   const card = document.getElementById("nextRaceCard");
+  const scheduleLink = `<a href="#schedule" class="btn small ghost next-race-schedule">View Schedule</a>`;
+  document.getElementById("nextRaceHeading").textContent = upcoming ? `Next Race · Round ${upcoming.round}` : "Next Race";
   if (upcoming) {
-    card.innerHTML = `<h3>R${upcoming.round} · ${escapeHtml(upcoming.track)}</h3>
-      <div class="meta">${escapeHtml(upcoming.config || "")}</div>
-      <div class="meta">${formatRaceDateTime(upcoming)}</div>
-      <div style="margin-top:0.75rem"><span class="badge upcoming">Upcoming</span></div>`;
+    const mapKey = trackMapKey(upcoming.track, upcoming.config);
+    const knownMap = cachedTrackMap(mapKey);
+    card.innerHTML = `<div class="next-race-info">
+        <h3>R${upcoming.round} · ${escapeHtml(upcoming.track)}</h3>
+        ${upcoming.config ? `<div class="meta">${escapeHtml(upcoming.config)}</div>` : ""}
+        <div class="meta">${formatRaceDateTime(upcoming)}</div>
+        ${scheduleLink}
+      </div>
+      <div class="next-race-side">
+        <span class="badge upcoming">Upcoming</span>
+        <div class="next-race-map${knownMap ? " has-map" : ""}" data-track-map="${escapeHtml(mapKey)}">
+          ${knownMap ? renderTrackMapImg(knownMap, upcoming.track) : TRACK_MAP_FALLBACK_SVG}
+        </div>
+      </div>`;
+    if (knownMap === undefined) fillNextRaceMap(mapKey);
   } else if (data.activeSeasonId === null) {
-    card.innerHTML = `<h3>No current season</h3><div class="meta">Add a season and make it current in Admin</div>`;
+    card.innerHTML = `<div class="next-race-info"><h3>No current season</h3><div class="meta">Add a season and make it current in Admin</div></div>`;
   } else {
-    card.innerHTML = `<h3>Season complete</h3><div class="meta">No upcoming rounds</div>`;
+    card.innerHTML = `<div class="next-race-info"><h3>Season complete</h3><div class="meta">No upcoming rounds</div>${scheduleLink}</div>`;
   }
   const seasonFinale = renderSeasonFinaleMarkup(data);
   const seasonFinaleCard = document.getElementById("seasonFinale");
@@ -1868,7 +2118,7 @@ function renderHome() {
     .split(" ")
     .slice(0, 2)
     .join(" ");
-  document.getElementById("seasonEyebrow").textContent = data.seasonLabel || "No current season";
+  document.getElementById("seasonEyebrow").textContent = data.seasonLabel ? `${data.seasonLabel} · ` : "";
   renderDailyMessage();
 }
 
@@ -1955,10 +2205,10 @@ function getRaceLeaders(rows, metric, direction = "max") {
 
 function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", videoRound = null, isHome = false) {
   const highlights = [];
-  const add = (label, leaders, detail, isWinner = false) => {
+  const add = (label, leaders, detail, isWinner = false, tone = "") => {
     if (!leaders) return;
     const winnerNames = leaders.rows.map((row) => escapeHtml(row.name)).join(", ");
-    const winnerClass = isHome && isWinner ? " race-highlight-winner" : "";
+    const winnerClass = (isHome && isWinner ? " race-highlight-winner" : "") + (tone ? ` race-highlight-${tone}` : "");
     const congratulations = isHome && isWinner
       ? `<small class="race-winner-congrats">Congrats ${winnerNames} for the win!</small>`
       : "";
@@ -1971,10 +2221,10 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", vi
   };
   add("Race winner", getRaceLeaders(rows, (row) => row.position, "min"), () => "1st place", true);
   const gainers = getRaceLeaders(rows, (row) => row.positionsGained, "max");
-  if (gainers?.score > 0) add("Most positions gained", gainers, (score) => `+${score} places`);
+  if (gainers?.score > 0) add("Most positions gained", gainers, (score) => `+${score} places`, false, "gain");
   const positionsLost = getRaceLeaders(rows, (row) => row.positionsGained, "min");
   if (positionsLost?.score < 0) {
-    add("Most positions lost", positionsLost, (score) => `${Math.abs(score)} places`);
+    add("Most positions lost", positionsLost, (score) => `${Math.abs(score)} places`, false, "loss");
   }
   add("Most incidents", getRaceLeaders(rows, (row) => row.incidents), (score) => `${score} incidents`);
   add("Fastest lap", getRaceLeaders(rows, (row) => row.bestLapTime, "min"), formatLapTime);
@@ -2409,6 +2659,7 @@ function updateHubUnreadIndicators() {
   if (!hubMessageSourceReady) {
     badge.hidden = true;
     mobileBadge.hidden = true;
+    document.getElementById("tabHubUnreadBadge").hidden = true;
     status.hidden = true;
     mobileToggle.setAttribute("aria-label", "Menu");
     return;
@@ -2420,6 +2671,9 @@ function updateHubUnreadIndicators() {
   badge.setAttribute("aria-label", `${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}`);
   mobileBadge.textContent = badge.textContent;
   mobileBadge.hidden = badge.hidden;
+  const tabBadge = document.getElementById("tabHubUnreadBadge");
+  tabBadge.textContent = badge.textContent;
+  tabBadge.hidden = badge.hidden;
   mobileToggle.setAttribute(
     "aria-label",
     unreadCount ? `Menu, ${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}` : "Menu"
@@ -2624,8 +2878,13 @@ function fillAdminForms() {
     document.getElementById("editConfig").value = s.config || "";
     document.getElementById("editStatus").value = s.status || "upcoming";
   };
-  editSel.onchange = loadEdit;
-  loadEdit();
+  const loadEditAndMap = () => {
+    loadEdit();
+    document.getElementById("trackMapStatus").textContent = "";
+    renderTrackMapAdmin();
+  };
+  editSel.onchange = loadEditAndMap;
+  loadEditAndMap();
   updateSeasonSetupButton();
 }
 
@@ -2825,25 +3084,30 @@ function renderPodiumAndHomeStandings() {
     if (nameEl) nameEl.innerHTML = d ? renderDriverName(d.name, d.countryCode) : "—";
     if (ptsEl) ptsEl.textContent = d ? d.points + " pts" : "";
   }
-  const tbody = document.querySelector("#homeStandingsTable tbody");
-  if (tbody) {
-    if (!list.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="muted">No results yet this season.</td></tr>`;
-    } else {
-      tbody.innerHTML = list
-        .map(
-          (d, i) => `<tr class="${isMyDriverName(d.name) ? "me-row" : ""}">
-          <td class="pos-${i + 1 <= 3 ? i + 1 : ""}" data-label="Position">${i + 1}</td>
-          <td data-label="Driver">${renderDriverName(d.name, d.countryCode)}</td>
-          <td data-label="Points"><strong>${d.points}</strong></td>
-          <td data-label="Wins">${d.wins}</td>
-          <td data-label="Podiums">${d.podiums}</td>
-          <td data-label="Starts">${d.starts}</td>
-          <td data-label="Best finish">${d.best}</td>
-        </tr>`
-        )
-        .join("");
-    }
+  const listEl = document.getElementById("homeStandingsList");
+  if (listEl) {
+    listEl.innerHTML = list.length
+      ? list
+        .map((d, i) => {
+          const classes = ["standings-card"];
+          if (i < 3) classes.push(`top-${i + 1}`);
+          if (isMyDriverName(d.name)) classes.push("me");
+          return `<li class="${classes.join(" ")}">
+            <span class="standings-card-pos" aria-label="Position ${i + 1}">${i + 1}</span>
+            <div class="standings-card-body">
+              <div class="standings-card-name">${renderDriverName(d.name, d.countryCode)}</div>
+              <div class="standings-card-stats">
+                <span>Points: <strong>${d.points}</strong></span>
+                <span>Wins: <strong>${d.wins}</strong></span>
+                <span>Podiums: <strong>${d.podiums}</strong></span>
+                <span class="wide-only">Starts: <strong>${d.starts}</strong></span>
+                <span class="wide-only">Best: <strong>${d.best}</strong></span>
+              </div>
+            </div>
+          </li>`;
+        })
+        .join("")
+      : `<li class="standings-card empty"><span class="muted">No results yet this season.</span></li>`;
   }
 }
 
@@ -3752,8 +4016,137 @@ document.querySelectorAll("[data-section]").forEach((el) => {
     if (id) showSection(id, true);
   });
 });
+// The full menu opens as a dropdown from the header button, or as a sheet above the bottom bar from More.
+function setMainNavOpen(open, asSheet = false) {
+  const nav = document.getElementById("mainNav");
+  nav.classList.toggle("open", open);
+  nav.classList.toggle("as-sheet", open && asSheet);
+  document.getElementById("navScrim").hidden = !(open && asSheet);
+  document.getElementById("tabMoreBtn").setAttribute("aria-expanded", String(open && asSheet));
+  document.getElementById("tabMoreBtn").classList.toggle("open", open && asSheet);
+}
 document.getElementById("mobileToggle").addEventListener("click", () => {
-  document.getElementById("mainNav").classList.toggle("open");
+  const nav = document.getElementById("mainNav");
+  setMainNavOpen(!nav.classList.contains("open") || nav.classList.contains("as-sheet"));
+});
+document.getElementById("tabMoreBtn").addEventListener("click", () => {
+  const nav = document.getElementById("mainNav");
+  setMainNavOpen(!nav.classList.contains("as-sheet"), true);
+});
+document.getElementById("navScrim").addEventListener("click", () => setMainNavOpen(false));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.getElementById("mainNav").classList.contains("open")) setMainNavOpen(false);
+});
+
+document.getElementById("bannerFile").addEventListener("change", async (event) => {
+  const input = event.target;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  const status = document.getElementById("bannerStatus");
+  status.classList.remove("error");
+  status.textContent = "Saving banner…";
+  try {
+    const url = await encodeBannerImage(file);
+    await writeLeagueMedia(BANNER_DOC_ID, url);
+    showHomeBanner(url);
+    cacheSet(BANNER_CACHE_KEY, url);
+    status.textContent = "Banner saved. Everyone sees it on the home page now.";
+  } catch (error) {
+    console.error("Could not save the banner", error);
+    status.classList.add("error");
+    status.textContent = `Could not save the banner: ${error.message || String(error)}`;
+  }
+});
+
+document.getElementById("bannerRemoveBtn").addEventListener("click", async () => {
+  if (!confirm("Remove the uploaded banner and go back to the default one?")) return;
+  const status = document.getElementById("bannerStatus");
+  status.classList.remove("error");
+  status.textContent = "Removing banner…";
+  try {
+    await writeLeagueMedia(BANNER_DOC_ID, "");
+    showHomeBanner("");
+    cacheSet(BANNER_CACHE_KEY, "");
+    status.textContent = "Back to the default banner.";
+  } catch (error) {
+    status.classList.add("error");
+    status.textContent = `Could not remove the banner: ${error.message || String(error)}`;
+  }
+});
+
+function currentAdminTrackMapKey() {
+  return trackMapKey(document.getElementById("editTrack").value.trim(), document.getElementById("editConfig").value.trim());
+}
+
+async function renderTrackMapAdmin() {
+  const preview = document.getElementById("trackMapPreview");
+  const uploadInput = document.getElementById("trackMapFile");
+  const removeBtn = document.getElementById("trackMapRemoveBtn");
+  const key = currentAdminTrackMapKey();
+  const hasTrack = Boolean(document.getElementById("editTrack").value.trim());
+  uploadInput.disabled = !hasTrack;
+  removeBtn.disabled = true;
+  if (!hasTrack) {
+    preview.className = "track-map-preview";
+    preview.innerHTML = `<span class="muted small">Pick a round with a track first.</span>`;
+    return;
+  }
+  const known = cachedTrackMap(key);
+  const url = known === undefined ? await loadTrackMap(key) : known;
+  if (key !== currentAdminTrackMapKey()) return;
+  preview.className = `track-map-preview${url ? " has-map" : ""}`;
+  preview.innerHTML = url ? renderTrackMapImg(url, document.getElementById("editTrack").value) : TRACK_MAP_FALLBACK_SVG;
+  removeBtn.disabled = !url;
+}
+
+document.getElementById("editTrack").addEventListener("change", () => renderTrackMapAdmin());
+document.getElementById("editConfig").addEventListener("change", () => renderTrackMapAdmin());
+
+document.getElementById("trackMapFile").addEventListener("change", async (event) => {
+  const input = event.target;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  const key = currentAdminTrackMapKey();
+  const label = [document.getElementById("editTrack").value.trim(), document.getElementById("editConfig").value.trim()]
+    .filter(Boolean)
+    .join(" · ");
+  const status = document.getElementById("trackMapStatus");
+  status.classList.remove("error");
+  status.textContent = "Saving track map…";
+  try {
+    const url = await encodeTrackMapImage(file);
+    await writeLeagueMedia(`trackmap-${key}`, url);
+    trackMapMemory.set(key, url);
+    trackMapLoading.set(key, Promise.resolve(url));
+    cacheSet(TRACK_MAP_CACHE_PREFIX + key, url);
+    status.textContent = `Saved for ${label}.`;
+    renderTrackMapAdmin();
+    renderHome();
+  } catch (error) {
+    console.error("Could not save the track map", error);
+    status.classList.add("error");
+    status.textContent = `Could not save the track map: ${error.message || String(error)}`;
+  }
+});
+
+document.getElementById("trackMapRemoveBtn").addEventListener("click", async () => {
+  const key = currentAdminTrackMapKey();
+  const status = document.getElementById("trackMapStatus");
+  status.classList.remove("error");
+  try {
+    await writeLeagueMedia(`trackmap-${key}`, "");
+    trackMapMemory.set(key, "");
+    trackMapLoading.set(key, Promise.resolve(""));
+    cacheSet(TRACK_MAP_CACHE_PREFIX + key, "");
+    status.textContent = "Track map removed.";
+    renderTrackMapAdmin();
+    renderHome();
+  } catch (error) {
+    status.classList.add("error");
+    status.textContent = `Could not remove the track map: ${error.message || String(error)}`;
+  }
 });
 
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
@@ -4436,7 +4829,9 @@ window.addEventListener("scroll", () => {
 
 loadVisitorName();
 initAuthGate();
+showCachedHomeBanner();
 initFirebase().then(() => {
+  refreshHomeBanner();
   refreshAll();
   refreshIdentity();
   showSection("home");
