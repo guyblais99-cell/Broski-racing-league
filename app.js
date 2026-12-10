@@ -2708,16 +2708,17 @@ function renderHub() {
     ...(data.messages || []).map((message) => message.topic || "General")
   ])];
   if (readTopicSelect) {
-    const currentReadTopic = hubReadTopic || readTopicSelect.value;
+    hubReadTopic = readTopics.includes(hubReadTopic) ? hubReadTopic : readTopics[0];
     readTopicSelect.innerHTML = readTopics
       .map((topic) => {
         const unreadCount = unreadCountsByTopic.get(topic) || 0;
-        const label = unreadCount ? `${topic} [${unreadCount}]` : topic;
-        return `<option value="${escapeHtml(topic)}">${escapeHtml(label)}</option>`;
+        const current = topic === hubReadTopic;
+        const countLabel = unreadCount > 99 ? "99+" : String(unreadCount);
+        return `<button type="button" class="hub-topic-chip${current ? " active" : ""}${unreadCount ? " has-unread" : ""}" data-topic="${escapeHtml(topic)}" aria-pressed="${current}">${escapeHtml(topic)}${unreadCount
+          ? ` <span class="hub-topic-count" aria-label="${unreadCount} new">${countLabel}</span>`
+          : ""}</button>`;
       })
       .join("");
-    hubReadTopic = readTopics.includes(currentReadTopic) ? currentReadTopic : readTopics[0];
-    readTopicSelect.value = hubReadTopic;
   }
   document.getElementById("hubFeedHeading").textContent = `${hubReadTopic} chat`;
   const msgs = (data.messages || [])
@@ -4924,8 +4925,8 @@ document.getElementById("hubForm").addEventListener("submit", async (e) => {
   const submitButton = form.querySelector('button[type="submit"]');
   const name = document.getElementById("hubName").value.trim();
   const text = document.getElementById("hubMessage").value.trim();
-  const topic = document.getElementById("hubReadTopic").value;
-  if (!name) return;
+  const topic = hubReadTopic;
+  if (!name || !topic) return;
   if (hubPictureEncoding) {
     status.textContent = "Still getting the picture ready…";
     return;
@@ -5039,8 +5040,10 @@ document.getElementById("postFeaturedLiveryBtn").addEventListener("click", () =>
   postFeaturedLivery();
 });
 
-document.getElementById("hubReadTopic").addEventListener("change", (event) => {
-  hubReadTopic = event.target.value;
+document.getElementById("hubReadTopic").addEventListener("click", (event) => {
+  const chip = event.target.closest(".hub-topic-chip");
+  if (!chip) return;
+  hubReadTopic = chip.dataset.topic;
   markHubTopicRead(hubReadTopic);
   renderHub();
 });
