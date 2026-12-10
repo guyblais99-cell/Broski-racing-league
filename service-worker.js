@@ -1,4 +1,4 @@
-const CACHE_NAME = "broski-racing-shell-v78";
+const CACHE_NAME = "broski-racing-shell-v79";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -13,7 +13,8 @@ const APP_SHELL = [
   "./favicon.png",
   "./icon-192.png",
   "./icon-512.png",
-  "./apple-touch-icon.png"
+  "./apple-touch-icon.png",
+  "./badge-96.png"
 ];
 
 self.addEventListener("install", (event) => {

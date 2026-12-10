@@ -108,7 +108,7 @@ export function createNotifications(api) {
       body,
       tag,
       icon: "./icon-192.png",
-      badge: "./icon-192.png",
+      badge: "./badge-96.png",
       data: { section: section || "home" }
     };
     try {
