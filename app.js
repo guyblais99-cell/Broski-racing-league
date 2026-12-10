@@ -5068,15 +5068,6 @@ document.getElementById("hubReadTopic").addEventListener("click", (event) => {
   renderHub();
 });
 
-document.getElementById("refreshHub").addEventListener("click", async () => {
-  hubHistoryLoadError = "";
-  if (useFirebase) await loadFromFirestore();
-  else {
-    loadLocal();
-    renderHub();
-  }
-});
-
 function showSectionFromLocation() {
   const id = location.hash.replace("#", "") || "home";
   if (document.getElementById(id)) showSection(id);
