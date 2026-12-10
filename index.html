@@ -142,6 +142,13 @@
     <section id="home" class="section active">
       <div class="home-hero" id="homeHero" aria-hidden="true">
         <img class="home-hero-img" id="homeHeroImg" alt="" hidden />
+        <div class="home-hero-feature">
+          <img class="home-hero-feature-logo" src="./icon-192.png" alt="" />
+          <div class="home-hero-feature-text">
+            <span class="home-hero-feature-label">Featured livery</span>
+            <strong class="home-hero-feature-name" id="homeHeroFeatureName"></strong>
+          </div>
+        </div>
         <div class="home-hero-default">
           <img class="home-hero-logo" src="./icon-192.png" alt="" />
           <span class="home-hero-flag left"></span>
@@ -283,6 +290,21 @@
       </div>
     </section>
 
+    <dialog id="imageViewer" class="app-dialog image-viewer" aria-labelledby="imageViewerName">
+      <div class="dialog-header">
+        <div>
+          <strong id="imageViewerName"></strong>
+          <span class="muted small" id="imageViewerDate"></span>
+        </div>
+        <button type="button" class="btn small ghost" id="imageViewerClose" aria-label="Close">Close</button>
+      </div>
+      <img id="imageViewerImg" class="image-viewer-img" alt="" />
+      <div class="image-viewer-actions">
+        <button type="button" class="btn primary small" id="imageViewerSaveBtn" hidden>⬇ Download to Featured Liveries</button>
+        <p class="muted small" id="imageViewerStatus" role="status" aria-live="polite"></p>
+      </div>
+    </dialog>
+
     <dialog id="protestDialog" class="app-dialog">
       <div class="dialog-header">
         <div>
@@ -383,9 +405,19 @@
             </div>
             <div class="form-row">
               <label for="hubMessage">Message</label>
-              <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter… Type @ to tag a driver." required></textarea>
+              <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter… Type @ to tag a driver."></textarea>
             </div>
-            <button type="submit" class="btn primary">Post message</button>
+            <div class="hub-picture-preview" id="hubPicturePreview" hidden>
+              <img id="hubPicturePreviewImg" alt="Picture to post" />
+              <button type="button" class="btn small ghost" id="hubPictureRemove">Remove picture</button>
+            </div>
+            <div class="btn-row hub-composer-actions">
+              <button type="submit" class="btn primary">Post message</button>
+              <label class="btn ghost file-label">
+                📷 Add picture
+                <input type="file" id="hubPictureFile" accept="image/*" hidden />
+              </label>
+            </div>
             <p id="hubPostStatus" class="muted small" role="status" aria-live="polite"></p>
           </form>
           <h3 id="hubFeedHeading" class="hub-feed-heading"></h3>
@@ -976,6 +1008,13 @@
                 <button type="button" class="btn ghost" id="bannerRemoveBtn">Use default banner</button>
               </div>
               <p class="muted small" id="bannerStatus" role="status" aria-live="polite"></p>
+              <details class="featured-liveries" id="featuredLiveriesPanel">
+                <summary>Featured liveries <span class="muted small" id="featuredLiveryCount"></span></summary>
+                <p class="muted small">Pictures saved from Group Chat. Pick one and post it to put it on the home page banner with the driver's name and the league logo.</p>
+                <div class="featured-livery-list" id="featuredLiveryList"></div>
+                <button type="button" class="btn primary small" id="postFeaturedLiveryBtn" disabled>Post to banner</button>
+                <p class="muted small" id="featuredLiveryStatus" role="status" aria-live="polite"></p>
+              </details>
             </div>
             <div class="card" id="adminListCard">
               <h3>Admins</h3>

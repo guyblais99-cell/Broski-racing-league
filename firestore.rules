@@ -141,18 +141,41 @@ service cloud.firestore {
         && request.resource.data.optionIndex < get(/databases/$(database)/documents/dailyMessages/current).data.options.size();
       allow update, delete: if false;
     }
+    function isChatJpeg(value, maxSize) {
+      return value is string
+        && value.size() <= maxSize
+        && value.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+    }
+
+    // Full-size chat pictures, written in the same batch as the message that shows the preview.
+    match /chatImages/{messageId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly(['dataUrl', 'name', 'ts'])
+        && isChatJpeg(request.resource.data.dataUrl, 760000)
+        && request.resource.data.ts is int
+        && getAfter(/databases/$(database)/documents/messages/$(messageId)).data.thumb is string
+        && getAfter(/databases/$(database)/documents/messages/$(messageId)).data.name == request.resource.data.name;
+      allow update, delete: if isBroskiAdmin();
+    }
+
+    // Chat pictures admins saved for the home page banner.
+    match /featuredLiveries/{doc} {
+      allow read, write: if isBroskiAdmin();
+    }
+
     // Members post as their iRacing name, signed-out visitors as "Visitor N";
     // only the admin can post under any name or delete.
     match /messages/{doc} {
       allow read: if true;
       allow create: if true
-        && request.resource.data.keys().hasOnly(['name', 'text', 'topic', 'ts'])
+        && request.resource.data.keys().hasOnly(['name', 'text', 'topic', 'ts', 'thumb'])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 40
         && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 500
+        && (request.resource.data.text.size() > 0 || 'thumb' in request.resource.data)
+        && (!('thumb' in request.resource.data) || isChatJpeg(request.resource.data.thumb, 80000))
         && (!('topic' in request.resource.data)
           || (request.resource.data.topic is string
             && request.resource.data.topic.size() > 0

@@ -3508,3 +3508,215 @@ input[readonly] {
     bottom: calc(76px + env(safe-area-inset-bottom));
   }
 }
+
+/* ---------- Group Chat pictures ---------- */
+.hub-composer-actions {
+  align-items: center;
+}
+
+.hub-picture-preview {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.hub-picture-preview[hidden] {
+  display: none;
+}
+
+.hub-picture-preview img {
+  width: 96px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.hub-message-image {
+  display: block;
+  margin-top: 0.5rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: none;
+  cursor: zoom-in;
+  max-width: min(100%, 360px);
+}
+
+.hub-message-image img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+}
+
+.hub-message-image:hover,
+.hub-message-image:focus-visible {
+  border-color: var(--accent-2);
+}
+
+.image-viewer {
+  width: min(1100px, calc(100vw - 1.5rem));
+  max-height: calc(100vh - 1.5rem);
+  padding: 0.9rem;
+}
+
+.image-viewer .dialog-header {
+  align-items: center;
+  margin-bottom: 0.7rem;
+}
+
+.image-viewer .dialog-header strong {
+  display: block;
+}
+
+.image-viewer-img {
+  display: block;
+  width: 100%;
+  max-height: calc(100vh - 11rem);
+  object-fit: contain;
+  border-radius: 10px;
+  background: #05070b;
+  transition: filter 0.2s ease;
+}
+
+.image-viewer-img.loading {
+  filter: blur(6px);
+}
+
+.image-viewer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.7rem;
+}
+
+.image-viewer-actions p {
+  margin: 0;
+}
+
+/* ---------- Home banner: featured livery ---------- */
+.home-hero-feature {
+  display: none;
+  position: absolute;
+  top: clamp(0.8rem, 3vw, 1.6rem);
+  left: clamp(0.8rem, 3vw, 1.8rem);
+  z-index: 1;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.45rem 0.95rem 0.45rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(11, 14, 20, 0.62);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.home-hero.has-feature .home-hero-feature {
+  display: flex;
+}
+
+.home-hero-feature-logo {
+  width: clamp(38px, 7vw, 56px);
+  height: auto;
+  border-radius: 12px;
+}
+
+.home-hero-feature-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.home-hero-feature-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent-2);
+}
+
+.home-hero-feature-name {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(1rem, 2.6vw, 1.5rem);
+  color: #fff;
+}
+
+/* ---------- Admin: featured liveries ---------- */
+.banner-preview-name {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.82rem;
+}
+
+.featured-liveries {
+  margin-top: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+}
+
+.featured-liveries summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.featured-liveries[open] summary {
+  margin-bottom: 0.4rem;
+}
+
+.featured-livery-list {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 260px;
+  overflow-y: auto;
+  margin-bottom: 0.6rem;
+}
+
+.featured-livery-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.featured-livery-item:has(input:checked) {
+  border-color: var(--accent-2);
+  background: rgba(255, 138, 61, 0.08);
+}
+
+.featured-livery-item img {
+  width: 64px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.featured-livery-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.featured-livery-remove {
+  border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+}
+
+.featured-livery-remove:hover {
+  color: var(--danger);
+  background: rgba(255, 92, 92, 0.12);
+}

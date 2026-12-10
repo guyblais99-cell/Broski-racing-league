@@ -35,7 +35,13 @@ const HUB_CHAT_PAGE_SIZE = 50;
 // so no Storage bucket is needed. Firestore caps a doc at 1 MiB.
 const BANNER_DOC_ID = "homeBanner";
 const BANNER_CACHE_KEY = "broski_home_banner_v1";
+const BANNER_NAME_CACHE_KEY = "broski_home_banner_name_v1";
 const MEDIA_MAX_CHARS = 760_000;
+// Chat pictures: a small preview rides in the message, the full picture sits in
+// chatImages/{messageId} and is only read when someone opens it.
+const CHAT_IMAGE_MAX_CHARS = 700_000;
+const CHAT_THUMB_MAX_CHARS = 60_000;
+const FEATURED_LIVERY_LOCAL_KEY = "broski_featured_liveries_v1";
 const TRACK_MAP_FALLBACK_SVG = `<svg class="track-map-fallback" viewBox="0 0 200 110" aria-hidden="true">
   <path class="road" d="M34 82 C12 80 10 44 32 38 L118 24 C152 18 182 30 186 54 C190 78 166 92 136 88 L104 84 C88 82 84 68 70 70 C58 72 54 84 34 82 Z"/>
   <path class="lane" d="M34 82 C12 80 10 44 32 38 L118 24 C152 18 182 30 186 54 C190 78 166 92 136 88 L104 84 C88 82 84 68 70 70 C58 72 54 84 34 82 Z"/>
@@ -56,8 +62,8 @@ async function readLeagueMedia(id) {
   }
 }
 
-async function writeLeagueMedia(id, dataUrl) {
-  const value = { dataUrl, updatedAt: Date.now() };
+async function writeLeagueMedia(id, dataUrl, extra = {}) {
+  const value = { dataUrl, ...extra, updatedAt: Date.now() };
   if (useFirebase) await setDoc(doc(db, "league", id), value);
   else localStorage.setItem(`broski_media_${id}`, JSON.stringify(value));
 }
@@ -78,22 +84,41 @@ function newCanvas(width, height) {
   return canvas;
 }
 
-async function encodeBannerImage(file) {
-  const bitmap = await createImageBitmap(file);
-  let width = Math.min(1800, bitmap.width);
+// Shrinks a picture (longest side at most maxSide) into a JPEG data URL under maxChars.
+async function encodeImageFile(source, maxSide, maxChars) {
+  const bitmap = await createImageBitmap(source);
+  let scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   let quality = 0.82;
-  for (let attempt = 0; attempt < 7; attempt++) {
-    const canvas = newCanvas(width, (bitmap.height * width) / bitmap.width);
-    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const canvas = newCanvas(bitmap.width * scale, bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#0b0e14"; // transparent PNGs would otherwise turn black-on-black in JPEG
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const url = canvas.toDataURL("image/jpeg", quality);
-    if (url.length <= MEDIA_MAX_CHARS) return url;
-    width *= 0.82;
+    if (url.length <= maxChars) return url;
+    scale *= 0.82;
     quality = Math.max(0.6, quality - 0.05);
   }
   throw new Error("That picture is too large even after shrinking it. Try a smaller one.");
 }
 
-function showHomeBanner(dataUrl) {
+function encodeBannerImage(file) {
+  return encodeImageFile(file, 1800, MEDIA_MAX_CHARS);
+}
+
+async function encodeChatImage(file) {
+  if (!file.type.startsWith("image/")) throw new Error("Pick a picture file (JPEG, PNG or WebP).");
+  const full = await encodeImageFile(file, 1600, CHAT_IMAGE_MAX_CHARS);
+  const thumb = await encodeImageFile(file, 520, CHAT_THUMB_MAX_CHARS);
+  return { full, thumb };
+}
+
+function isJpegDataUrl(value) {
+  return typeof value === "string" && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(value);
+}
+
+function showHomeBanner(dataUrl, featuredName = "") {
   const hero = document.getElementById("homeHero");
   const img = document.getElementById("homeHeroImg");
   if (!hero || !img) return;
@@ -105,30 +130,44 @@ function showHomeBanner(dataUrl) {
     img.hidden = true;
   }
   hero.classList.toggle("has-image", Boolean(dataUrl));
+  const name = dataUrl ? String(featuredName || "").trim() : "";
+  hero.classList.toggle("has-feature", Boolean(name));
+  const nameEl = document.getElementById("homeHeroFeatureName");
+  if (nameEl) nameEl.textContent = name;
   const preview = document.getElementById("bannerPreview");
   if (preview) {
     preview.innerHTML = dataUrl
-      ? `<img src="${dataUrl}" alt="Current home page banner" />`
+      ? `<img src="${dataUrl}" alt="Current home page banner" />${name
+        ? `<span class="banner-preview-name">Featured livery: <strong>${escapeHtml(name)}</strong></span>`
+        : ""}`
       : `<span class="muted small">Using the default banner.</span>`;
   }
 }
 
+function cacheHomeBanner(dataUrl, name = "") {
+  cacheSet(BANNER_CACHE_KEY, dataUrl);
+  cacheSet(BANNER_NAME_CACHE_KEY, dataUrl ? name : "");
+}
+
 function showCachedHomeBanner() {
   let cached = "";
+  let cachedName = "";
   try {
     cached = localStorage.getItem(BANNER_CACHE_KEY) || "";
+    cachedName = localStorage.getItem(BANNER_NAME_CACHE_KEY) || "";
   } catch {
     cached = "";
   }
-  showHomeBanner(isImageDataUrl(cached) ? cached : "");
+  showHomeBanner(isImageDataUrl(cached) ? cached : "", cachedName);
 }
 
 async function refreshHomeBanner() {
   try {
     const value = await readLeagueMedia(BANNER_DOC_ID);
     const url = isImageDataUrl(value?.dataUrl) ? value.dataUrl : "";
-    showHomeBanner(url);
-    cacheSet(BANNER_CACHE_KEY, url);
+    const name = typeof value?.featuredName === "string" ? value.featuredName.slice(0, 60) : "";
+    showHomeBanner(url, name);
+    cacheHomeBanner(url, name);
   } catch (error) {
     console.error("Could not load the home banner", error);
   }
@@ -1395,6 +1434,9 @@ function normalizeChatMessage(id, message) {
     name: message.name || "Unknown",
     text: message.text || "",
     topic: message.topic || "General",
+    thumb: isJpegDataUrl(message.thumb) ? message.thumb : "",
+    // Only local (no-Firebase) mode keeps the full picture on the message itself.
+    image: isJpegDataUrl(message.image) ? message.image : "",
     ts: message.ts?.toMillis?.() || message.ts || Date.now()
   };
 }
@@ -1592,14 +1634,180 @@ async function castDailyPollVote(optionIndex) {
   renderDailyMessage();
 }
 
-async function postMessage(name, text, topic) {
+async function postMessage(name, text, topic, picture = null) {
   if (useFirebase) {
-    await addDoc(collection(db, "messages"), { name, text, topic, ts: serverTimestamp() });
+    if (picture) {
+      // One batch so the message never shows up without its full-size picture.
+      const messageRef = doc(collection(db, "messages"));
+      const batch = writeBatch(db);
+      batch.set(messageRef, { name, text, topic, thumb: picture.thumb, ts: serverTimestamp() });
+      batch.set(doc(db, "chatImages", messageRef.id), { dataUrl: picture.full, name, ts: Date.now() });
+      await batch.commit();
+    } else {
+      await addDoc(collection(db, "messages"), { name, text, topic, ts: serverTimestamp() });
+    }
     bumpMemberStat("chatPosts");
   } else {
     data.messages = data.messages || [];
-    data.messages.push({ id: "m" + Date.now(), name, text, topic, ts: Date.now() });
+    const message = { id: "m" + Date.now(), name, text, topic, ts: Date.now() };
+    if (picture) Object.assign(message, { thumb: picture.thumb, image: picture.full });
+    data.messages.push(message);
     saveLocal();
+  }
+}
+
+// ---------- Chat picture viewer and Featured Liveries ----------
+let imageViewerMessage = null;
+
+function hasAdminAccess() {
+  return useFirebase ? isFirebaseAdmin() : sessionStorage.getItem("broski_admin") === "1";
+}
+
+async function loadChatImage(message) {
+  if (message.image) return message.image;
+  if (!useFirebase) return message.thumb;
+  const snap = await getDoc(doc(db, "chatImages", message.id));
+  const url = snap.exists() ? snap.data().dataUrl : "";
+  return isJpegDataUrl(url) ? url : message.thumb;
+}
+
+async function openChatImage(messageId) {
+  const message = hubLoadedMessages.get(messageId)
+    || (data.messages || []).find((m) => m.id === messageId);
+  if (!message?.thumb) return;
+  imageViewerMessage = { ...message, full: "" };
+  const dialog = document.getElementById("imageViewer");
+  const img = document.getElementById("imageViewerImg");
+  const status = document.getElementById("imageViewerStatus");
+  const saveBtn = document.getElementById("imageViewerSaveBtn");
+  img.src = message.thumb;
+  img.alt = `Picture posted by ${message.name}`;
+  img.classList.add("loading");
+  document.getElementById("imageViewerName").textContent = message.name;
+  document.getElementById("imageViewerDate").textContent = new Date(message.ts).toLocaleString();
+  status.textContent = "";
+  saveBtn.hidden = !hasAdminAccess();
+  saveBtn.disabled = true;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const full = await loadChatImage(message);
+    if (imageViewerMessage?.id !== messageId) return;
+    imageViewerMessage.full = full;
+    img.src = full;
+  } catch (error) {
+    console.error("Could not load the full picture", error);
+    status.textContent = "Showing a smaller copy: the full picture could not be loaded.";
+    if (imageViewerMessage?.id === messageId) imageViewerMessage.full = message.thumb;
+  } finally {
+    img.classList.remove("loading");
+    saveBtn.disabled = false;
+  }
+}
+
+function readLocalFeaturedLiveries() {
+  try {
+    const list = JSON.parse(localStorage.getItem(FEATURED_LIVERY_LOCAL_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+let featuredLiveries = [];
+let featuredLiveriesLoaded = false;
+let selectedFeaturedLiveryId = "";
+
+async function saveFeaturedLivery(message) {
+  const entry = {
+    name: message.name,
+    dataUrl: message.full || message.thumb,
+    thumb: message.thumb,
+    sourceMessageId: message.id,
+    savedAt: Date.now()
+  };
+  if (useFirebase) {
+    await setDoc(doc(db, "featuredLiveries", message.id), entry);
+  } else {
+    const list = readLocalFeaturedLiveries().filter((item) => item.id !== message.id);
+    list.push({ id: message.id, ...entry });
+    localStorage.setItem(FEATURED_LIVERY_LOCAL_KEY, JSON.stringify(list));
+  }
+  featuredLiveries = [{ id: message.id, ...entry }, ...featuredLiveries.filter((item) => item.id !== message.id)];
+  renderFeaturedLiveries();
+}
+
+async function refreshFeaturedLiveries() {
+  const status = document.getElementById("featuredLiveryStatus");
+  try {
+    if (useFirebase) {
+      if (!isFirebaseAdmin()) return;
+      const snap = await getDocs(collection(db, "featuredLiveries"));
+      featuredLiveries = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      featuredLiveries = readLocalFeaturedLiveries();
+    }
+    featuredLiveries = featuredLiveries
+      .filter((item) => isJpegDataUrl(item.dataUrl))
+      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    featuredLiveriesLoaded = true;
+    renderFeaturedLiveries();
+  } catch (error) {
+    console.error("Could not load featured liveries", error);
+    status.textContent = `Could not load featured liveries: ${error.message || String(error)}`;
+  }
+}
+
+function renderFeaturedLiveries() {
+  const list = document.getElementById("featuredLiveryList");
+  const count = document.getElementById("featuredLiveryCount");
+  if (!list) return;
+  count.textContent = featuredLiveriesLoaded || featuredLiveries.length ? `(${featuredLiveries.length})` : "";
+  if (!featuredLiveries.some((item) => item.id === selectedFeaturedLiveryId)) selectedFeaturedLiveryId = "";
+  list.innerHTML = featuredLiveries.length
+    ? featuredLiveries.map((item) => `<label class="featured-livery-item">
+        <input type="radio" name="featuredLivery" value="${escapeHtml(item.id)}"${item.id === selectedFeaturedLiveryId ? " checked" : ""} />
+        <img src="${isJpegDataUrl(item.thumb) ? item.thumb : item.dataUrl}" alt="" loading="lazy" />
+        <span class="featured-livery-name"><strong>${escapeHtml(item.name || "Unknown")}</strong><span class="muted small">${new Date(item.savedAt || Date.now()).toLocaleDateString()}</span></span>
+        <button type="button" class="featured-livery-remove" data-remove-livery="${escapeHtml(item.id)}" aria-label="Remove ${escapeHtml(item.name || "livery")}">✕</button>
+      </label>`).join("")
+    : `<p class="muted small">No liveries yet. Open a picture in Group Chat and press "Save to Featured Liveries".</p>`;
+  document.getElementById("postFeaturedLiveryBtn").disabled = !selectedFeaturedLiveryId;
+}
+
+async function postFeaturedLivery() {
+  const item = featuredLiveries.find((entry) => entry.id === selectedFeaturedLiveryId);
+  if (!item) return;
+  const status = document.getElementById("featuredLiveryStatus");
+  const button = document.getElementById("postFeaturedLiveryBtn");
+  button.disabled = true;
+  status.textContent = "Posting to the home page banner…";
+  try {
+    const name = String(item.name || "").slice(0, 60);
+    await writeLeagueMedia(BANNER_DOC_ID, item.dataUrl, { featuredName: name });
+    showHomeBanner(item.dataUrl, name);
+    cacheHomeBanner(item.dataUrl, name);
+    status.textContent = `Posted. ${name}'s livery is the home page banner now.`;
+  } catch (error) {
+    console.error("Could not post the featured livery", error);
+    status.textContent = `Could not post: ${error.message || String(error)}`;
+  } finally {
+    button.disabled = !selectedFeaturedLiveryId;
+  }
+}
+
+async function removeFeaturedLivery(id) {
+  const item = featuredLiveries.find((entry) => entry.id === id);
+  if (!item || !confirm(`Remove ${item.name || "this"} livery from Featured Liveries?`)) return;
+  const status = document.getElementById("featuredLiveryStatus");
+  try {
+    if (useFirebase) await deleteDoc(doc(db, "featuredLiveries", id));
+    else localStorage.setItem(FEATURED_LIVERY_LOCAL_KEY, JSON.stringify(readLocalFeaturedLiveries().filter((entry) => entry.id !== id)));
+    featuredLiveries = featuredLiveries.filter((entry) => entry.id !== id);
+    renderFeaturedLiveries();
+    status.textContent = "Removed. The home banner stays as it is until you post another.";
+  } catch (error) {
+    console.error("Could not remove the featured livery", error);
+    status.textContent = `Could not remove: ${error.message || String(error)}`;
   }
 }
 
@@ -2487,7 +2695,8 @@ function renderHub() {
     .map(
       (m) => `<div class="hub-message${mentionsName(m.text, memberProfile?.iracingName) ? " hub-message-mentioned" : ""}">
       <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
-      <div class="body">${renderMessageBody(m.text)}</div>
+      ${m.text ? `<div class="body">${renderMessageBody(m.text)}</div>` : ""}
+      ${m.thumb ? `<button type="button" class="hub-message-image" data-chat-image="${escapeHtml(m.id)}" aria-label="Open picture from ${escapeHtml(m.name)}"><img src="${m.thumb}" alt="" loading="lazy" /></button>` : ""}
     </div>`
     )
     .join("")
@@ -3124,7 +3333,7 @@ function renderAdminMessages() {
         <input type="checkbox" data-chat-message-id="${escapeHtml(message.id)}" />
         <span class="admin-chat-message-content">
           <span class="admin-chat-message-meta"><strong>${escapeHtml(message.name)}</strong><span>${escapeHtml(message.topic)} · ${new Date(message.ts).toLocaleString()}</span></span>
-          <span class="admin-chat-message-text">${escapeHtml(message.text)}</span>
+          <span class="admin-chat-message-text">${escapeHtml(message.text)}${message.thumb ? `${message.text ? " " : ""}<em class="muted">[picture]</em>` : ""}</span>
         </span>
       </label>`).join("")
     : `<p class="muted small">${adminChatTopicFilter
@@ -3151,10 +3360,11 @@ function updateChatMessageControls() {
 async function deleteChatMessages(ids) {
   const uniqueIds = [...new Set(ids)];
   if (useFirebase) {
-    for (let offset = 0; offset < uniqueIds.length; offset += 500) {
+    for (let offset = 0; offset < uniqueIds.length; offset += 250) {
       const batch = writeBatch(db);
-      uniqueIds.slice(offset, offset + 500).forEach((id) => {
+      uniqueIds.slice(offset, offset + 250).forEach((id) => {
         batch.delete(doc(db, "messages", id));
+        batch.delete(doc(db, "chatImages", id));
       });
       await batch.commit();
     }
@@ -3995,7 +4205,7 @@ document.getElementById("bannerFile").addEventListener("change", async (event) =
     const url = await encodeBannerImage(file);
     await writeLeagueMedia(BANNER_DOC_ID, url);
     showHomeBanner(url);
-    cacheSet(BANNER_CACHE_KEY, url);
+    cacheHomeBanner(url);
     status.textContent = "Banner saved. Everyone sees it on the home page now.";
   } catch (error) {
     console.error("Could not save the banner", error);
@@ -4012,7 +4222,7 @@ document.getElementById("bannerRemoveBtn").addEventListener("click", async () =>
   try {
     await writeLeagueMedia(BANNER_DOC_ID, "");
     showHomeBanner("");
-    cacheSet(BANNER_CACHE_KEY, "");
+    cacheHomeBanner("");
     status.textContent = "Back to the default banner.";
   } catch (error) {
     status.classList.add("error");
@@ -4670,14 +4880,23 @@ document.getElementById("hubForm").addEventListener("submit", async (e) => {
   const name = document.getElementById("hubName").value.trim();
   const text = document.getElementById("hubMessage").value.trim();
   const topic = document.getElementById("hubReadTopic").value;
-  if (!name || !text) return;
+  if (!name) return;
+  if (hubPictureEncoding) {
+    status.textContent = "Still getting the picture ready…";
+    return;
+  }
+  if (!text && !hubPendingPicture) {
+    status.textContent = "Write a message or add a picture.";
+    return;
+  }
   if (!document.getElementById("hubName").readOnly) persistHubDisplayName(name);
   hubReadTopic = topic;
   submitButton.disabled = true;
   status.textContent = "Posting…";
   try {
-    await postMessage(name, text, topic);
+    await postMessage(name, text, topic, hubPendingPicture);
     document.getElementById("hubMessage").value = "";
+    clearHubPicture();
     markHubTopicRead(topic);
     renderHub();
     status.textContent = "";
@@ -4689,6 +4908,90 @@ document.getElementById("hubForm").addEventListener("submit", async (e) => {
   } finally {
     submitButton.disabled = false;
   }
+});
+
+let hubPendingPicture = null;
+let hubPictureEncoding = false;
+
+function clearHubPicture() {
+  hubPendingPicture = null;
+  document.getElementById("hubPictureFile").value = "";
+  document.getElementById("hubPicturePreview").hidden = true;
+  document.getElementById("hubPicturePreviewImg").removeAttribute("src");
+}
+
+document.getElementById("hubPictureFile").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const status = document.getElementById("hubPostStatus");
+  hubPictureEncoding = true;
+  status.textContent = "Getting the picture ready…";
+  try {
+    hubPendingPicture = await encodeChatImage(file);
+    document.getElementById("hubPicturePreviewImg").src = hubPendingPicture.thumb;
+    document.getElementById("hubPicturePreview").hidden = false;
+    status.textContent = "";
+  } catch (error) {
+    console.error("Could not read the picture", error);
+    clearHubPicture();
+    status.textContent = `Could not add that picture: ${error.message || String(error)}`;
+  } finally {
+    hubPictureEncoding = false;
+  }
+});
+
+document.getElementById("hubPictureRemove").addEventListener("click", clearHubPicture);
+
+document.getElementById("hubFeed").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-chat-image]");
+  if (button) openChatImage(button.dataset.chatImage);
+});
+
+document.getElementById("imageViewerClose").addEventListener("click", () => document.getElementById("imageViewer").close());
+document.getElementById("imageViewer").addEventListener("click", (event) => {
+  // Clicking the dark area around the picture closes it.
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.getElementById("imageViewer").addEventListener("close", () => {
+  imageViewerMessage = null;
+});
+
+document.getElementById("imageViewerSaveBtn").addEventListener("click", async () => {
+  if (!hasAdminAccess() || !imageViewerMessage) return;
+  const status = document.getElementById("imageViewerStatus");
+  const button = document.getElementById("imageViewerSaveBtn");
+  button.disabled = true;
+  status.textContent = "Saving to Featured Liveries…";
+  try {
+    await saveFeaturedLivery(imageViewerMessage);
+    status.textContent = `Saved. Find it under Admin → Home page banner → Featured liveries.`;
+  } catch (error) {
+    console.error("Could not save the featured livery", error);
+    status.textContent = error?.code === "permission-denied"
+      ? "Not saved: Firestore denied the write. Publish the current firestore.rules."
+      : `Not saved: ${error.message || String(error)}`;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("featuredLiveriesPanel").addEventListener("toggle", (event) => {
+  if (event.currentTarget.open) refreshFeaturedLiveries();
+});
+document.getElementById("featuredLiveryList").addEventListener("change", (event) => {
+  if (event.target.name !== "featuredLivery") return;
+  selectedFeaturedLiveryId = event.target.value;
+  document.getElementById("postFeaturedLiveryBtn").disabled = false;
+});
+document.getElementById("featuredLiveryList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-livery]");
+  if (!button) return;
+  event.preventDefault();
+  removeFeaturedLivery(button.dataset.removeLivery);
+});
+document.getElementById("postFeaturedLiveryBtn").addEventListener("click", () => {
+  if (!hasAdminAccess()) return alert("Admin login required.");
+  postFeaturedLivery();
 });
 
 document.getElementById("hubReadTopic").addEventListener("change", (event) => {
