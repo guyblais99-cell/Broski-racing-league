@@ -39,6 +39,13 @@ export function mentionsName(text, name) {
   return !!name && splitMentions(text, [name]).some((part) => part.mention);
 }
 
+// "@admin" tags every league admin.
+export const ADMIN_MENTION = "admin";
+
+export function mentionsAdmins(text) {
+  return mentionsName(text, ADMIN_MENTION);
+}
+
 export function createNotifications(api) {
   const $ = (id) => document.getElementById(id);
   let S = { ...DEFAULTS };
@@ -144,13 +151,17 @@ export function createNotifications(api) {
     if (!S.enabled || S.chat === "off") return;
     const me = api.myName();
     if (me && message.name.toLowerCase() === me.toLowerCase()) return;
-    const mentioned = mentionsName(message.text, me);
+    const mentionedByName = mentionsName(message.text, me);
+    const mentionedAsAdmin = !mentionedByName && api.isAdmin() && mentionsAdmins(message.text);
+    const mentioned = mentionedByName || mentionedAsAdmin;
     if (S.chat === "mentions" && !mentioned) return;
     // Already looking at this topic: no need to announce it.
     if (document.visibilityState === "visible" && api.isViewingChatTopic(message.topic)) return;
-    const title = mentioned
+    const title = mentionedByName
       ? `${message.name} mentioned you in ${message.topic}`
-      : `${message.name} in ${message.topic}`;
+      : mentionedAsAdmin
+        ? `${message.name} tagged admins in ${message.topic}`
+        : `${message.name} in ${message.topic}`;
     deliver({
       title,
       body: S.preview ? message.text.slice(0, 140) : "New Group Chat message",

@@ -1,6 +1,6 @@
 import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./firebase-config.js";
 import { createIntroVideo } from "./intro-video.js";
-import { createNotifications, splitMentions, mentionsName } from "./notifications.js";
+import { createNotifications, splitMentions, mentionsName, mentionsAdmins, ADMIN_MENTION } from "./notifications.js";
 import { attachMentionAutocomplete } from "./mentions.js";
 import { IRACING_TRACKS, trackConfigs, trackMapSvg } from "./track-maps.js";
 
@@ -1020,8 +1020,14 @@ function applyIdentityToForms() {
   const hubHint = document.getElementById("hubNameHint");
   const protestName = document.getElementById("protestName");
   if (!hubName || !protestName) return;
+  const hubRow = document.getElementById("hubNameRow");
+  const hubLabel = document.getElementById("hubNameLabel");
   if (!useFirebase) {
     hubName.readOnly = false;
+    hubName.hidden = false;
+    hubName.required = true;
+    if (hubLabel) hubLabel.hidden = false;
+    if (hubRow) hubRow.hidden = false;
     protestName.readOnly = false;
     if (hubHint) hubHint.textContent = "";
     return;
@@ -1030,16 +1036,20 @@ function applyIdentityToForms() {
   // an admin account with no iRacing name posts as "League Admin", visitors as "Visitor N".
   const isAdmin = isFirebaseAdmin(authUser);
   const identityName = getIdentityName() || (isAdmin ? "League Admin" : "");
+  // The name comes from the login, so the box is hidden; only visitors get a note saying who they are.
   hubName.readOnly = true;
   hubName.value = identityName;
+  hubName.hidden = true;
+  hubName.required = false;
+  if (hubLabel) hubLabel.hidden = true;
+  const isVisitor = !authUser && Boolean(identityName);
+  if (hubRow) hubRow.hidden = !isVisitor;
   protestName.readOnly = true;
   protestName.value = memberProfile?.iracingName || (isAdmin ? "League Admin" : "");
   if (hubHint) {
-    hubHint.textContent = !authUser
-      ? "You're chatting as a visitor. Create an account to post under your iRacing name."
-      : memberProfile?.iracingName
-        ? "Posting as your iRacing name."
-        : "Posting as League Admin.";
+    hubHint.innerHTML = isVisitor
+      ? `Chatting as <strong>${escapeHtml(identityName)}</strong>. Create an account to post under your iRacing name.`
+      : "";
   }
 }
 
@@ -1627,15 +1637,24 @@ async function loadMemberNames(force = false) {
 }
 
 function mentionableNames() {
-  const names = new Set(memberNames);
+  const names = new Set([ADMIN_MENTION, ...memberNames]);
   if (memberProfile?.iracingName) names.add(memberProfile.iracingName);
   return [...names];
+}
+
+function isMentionOfMe(name) {
+  if (name.toLowerCase() === ADMIN_MENTION) return hasAdminAccess();
+  return isMyDriverName(name);
+}
+
+function mentionsMe(text) {
+  return mentionsName(text, memberProfile?.iracingName) || (hasAdminAccess() && mentionsAdmins(text));
 }
 
 function renderMessageBody(text) {
   return splitMentions(text, mentionableNames())
     .map((part) => (part.mention
-      ? `<span class="mention${isMyDriverName(part.mention) ? " mention-me" : ""}">${escapeHtml(part.text)}</span>`
+      ? `<span class="mention${isMentionOfMe(part.mention) ? " mention-me" : ""}">${escapeHtml(part.text)}</span>`
       : escapeHtml(part.text)))
     .join("");
 }
@@ -2739,7 +2758,7 @@ function renderHub() {
   feed.innerHTML = `${visibleMessages.length
     ? visibleMessages
     .map(
-      (m) => `<div class="hub-message${mentionsName(m.text, memberProfile?.iracingName) ? " hub-message-mentioned" : ""}">
+      (m) => `<div class="hub-message${mentionsMe(m.text) ? " hub-message-mentioned" : ""}">
       <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
       ${m.text ? `<div class="body">${renderMessageBody(m.text)}</div>` : ""}
       ${m.thumb ? `<button type="button" class="hub-message-image" data-chat-image="${escapeHtml(m.id)}" aria-label="Open picture from ${escapeHtml(m.name)}"><img src="${m.thumb}" alt="" loading="lazy" /></button>` : ""}
@@ -4902,7 +4921,8 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
 notifier = createNotifications({
   escapeHtml,
   isMember: canUseSettings,
-  myName: () => memberProfile?.iracingName || "",
+  myName: () => memberProfile?.iracingName || (isFirebaseAdmin(authUser) ? "League Admin" : ""),
+  isAdmin: () => isFirebaseAdmin(authUser),
   isViewingChatTopic: (topic) => document.getElementById("hub").classList.contains("active") && hubReadTopic === topic,
   goTo: (section) => {
     if (document.getElementById(section)) showSection(section, true);
@@ -4911,7 +4931,7 @@ notifier = createNotifications({
 
 attachMentionAutocomplete(document.getElementById("hubMessage"), () => {
   loadMemberNames();
-  return memberNames.filter((name) => !isMyDriverName(name));
+  return [ADMIN_MENTION, ...memberNames.filter((name) => !isMyDriverName(name))];
 });
 
 const hubNameInput = document.getElementById("hubName");

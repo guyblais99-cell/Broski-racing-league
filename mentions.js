@@ -68,10 +68,11 @@ export function attachMentionAutocomplete(textarea, getNames) {
       if (l.startsWith(q)) return 0;
       return l.split(/\s+/).some((word) => word.startsWith(q)) ? 1 : -1;
     };
+    // Equal scores keep the caller's order, so pinned entries (like @admin) stay on top.
     matches = names
-      .map((name) => [name, score(name)])
+      .map((name, i) => [name, score(name), i])
       .filter(([, s]) => s >= 0)
-      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
+      .sort((a, b) => a[1] - b[1] || a[2] - b[2])
       .slice(0, MAX_RESULTS)
       .map(([name]) => name);
     if (!matches.length) return close();

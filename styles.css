@@ -3767,3 +3767,8 @@ input[readonly] {
   color: var(--danger);
   background: rgba(255, 92, 92, 0.12);
 }
+
+#hubNameRow[hidden],
+#hubNameRow [hidden] {
+  display: none;
+}
