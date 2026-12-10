@@ -22,6 +22,9 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 body {
@@ -31,6 +34,8 @@ body {
   color: var(--text);
   line-height: 1.5;
   min-height: 100vh;
+  overflow-x: clip;
+  touch-action: pan-x pan-y;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -209,36 +214,6 @@ button,
 .hub-unread-badge[hidden],
 .hub-unread-status[hidden] {
   display: none;
-}
-
-.mobile-menu-control {
-  position: relative;
-  z-index: 2;
-  display: none;
-  flex-shrink: 0;
-  overflow: visible;
-}
-
-.mobile-toggle {
-  position: relative;
-  display: none;
-  overflow: visible;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text);
-  border-radius: 10px;
-  padding: 0.4rem 0.65rem;
-  font-size: 1.1rem;
-  cursor: pointer;
-}
-
-.mobile-hub-unread-badge {
-  position: absolute;
-  top: -0.4rem;
-  right: -0.4rem;
-  z-index: 2;
-  margin: 0;
-  pointer-events: none;
 }
 
 main {
@@ -1887,14 +1862,6 @@ code {
 
   .stats-row {
     grid-template-columns: 1fr 1fr;
-  }
-
-  .mobile-toggle {
-    display: inline-flex;
-  }
-
-  .mobile-menu-control {
-    display: inline-flex;
   }
 
   .main-nav {

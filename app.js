@@ -2646,22 +2646,10 @@ function initializeHubReadState() {
 function updateHubUnreadIndicators() {
   const badge = document.getElementById("hubUnreadBadge");
   const status = document.getElementById("hubUnreadStatus");
-  const mobileToggle = document.getElementById("mobileToggle");
-  let mobileBadge = document.getElementById("mobileHubUnreadBadge");
-  if (!mobileBadge) {
-    mobileBadge = document.createElement("span");
-    mobileBadge.id = "mobileHubUnreadBadge";
-    mobileBadge.className = "hub-unread-badge mobile-hub-unread-badge";
-    mobileBadge.setAttribute("aria-hidden", "true");
-    mobileBadge.hidden = true;
-    (document.querySelector(".mobile-menu-control") || mobileToggle).appendChild(mobileBadge);
-  }
   if (!hubMessageSourceReady) {
     badge.hidden = true;
-    mobileBadge.hidden = true;
     document.getElementById("tabHubUnreadBadge").hidden = true;
     status.hidden = true;
-    mobileToggle.setAttribute("aria-label", "Menu");
     return;
   }
   initializeHubReadState();
@@ -2669,15 +2657,9 @@ function updateHubUnreadIndicators() {
   badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
   badge.hidden = unreadCount === 0;
   badge.setAttribute("aria-label", `${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}`);
-  mobileBadge.textContent = badge.textContent;
-  mobileBadge.hidden = badge.hidden;
   const tabBadge = document.getElementById("tabHubUnreadBadge");
   tabBadge.textContent = badge.textContent;
   tabBadge.hidden = badge.hidden;
-  mobileToggle.setAttribute(
-    "aria-label",
-    unreadCount ? `Menu, ${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}` : "Menu"
-  );
   status.textContent = unreadCount ? `${unreadCount} new message${unreadCount === 1 ? "" : "s"}` : "";
   status.hidden = unreadCount === 0;
 }
@@ -4025,10 +4007,6 @@ function setMainNavOpen(open, asSheet = false) {
   document.getElementById("tabMoreBtn").setAttribute("aria-expanded", String(open && asSheet));
   document.getElementById("tabMoreBtn").classList.toggle("open", open && asSheet);
 }
-document.getElementById("mobileToggle").addEventListener("click", () => {
-  const nav = document.getElementById("mainNav");
-  setMainNavOpen(!nav.classList.contains("open") || nav.classList.contains("as-sheet"));
-});
 document.getElementById("tabMoreBtn").addEventListener("click", () => {
   const nav = document.getElementById("mainNav");
   setMainNavOpen(!nav.classList.contains("as-sheet"), true);
