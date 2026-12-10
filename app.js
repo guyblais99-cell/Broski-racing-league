@@ -84,17 +84,46 @@ function newCanvas(width, height) {
   return canvas;
 }
 
-// Shrinks a picture (longest side at most maxSide) into a JPEG data URL under maxChars.
-async function encodeImageFile(source, maxSide, maxChars) {
-  const bitmap = await createImageBitmap(source);
-  let scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+function isHeicFile(file) {
+  return /hei[cf]/i.test(file?.type || "") || /\.hei[cf]$/i.test(file?.name || "");
+}
+
+// Decodes a picture file. createImageBitmap fails on some phones (big camera photos,
+// odd JPEGs), so fall back to an <img>, which uses the browser's fuller decoder.
+async function decodeImageFile(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch (firstError) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      if (!img.naturalWidth) throw firstError;
+      return img;
+    } catch {
+      if (isHeicFile(file)) {
+        throw new Error("this phone saved it as HEIC, which the browser can't read. Take a screenshot of the picture and add that, or turn off \"High efficiency pictures\" in the camera settings.");
+      }
+      throw new Error("the browser couldn't read that picture. Try a screenshot of it, or a JPEG/PNG copy.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+// Shrinks a decoded picture (longest side at most maxSide) into a JPEG data URL under maxChars.
+function encodeDecodedImage(image, maxSide, maxChars) {
+  const width = image.naturalWidth || image.width;
+  const height = image.naturalHeight || image.height;
+  let scale = Math.min(1, maxSide / Math.max(width, height));
   let quality = 0.82;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const canvas = newCanvas(bitmap.width * scale, bitmap.height * scale);
+    const canvas = newCanvas(width * scale, height * scale);
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#0b0e14"; // transparent PNGs would otherwise turn black-on-black in JPEG
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     const url = canvas.toDataURL("image/jpeg", quality);
     if (url.length <= maxChars) return url;
     scale *= 0.82;
@@ -103,15 +132,31 @@ async function encodeImageFile(source, maxSide, maxChars) {
   throw new Error("That picture is too large even after shrinking it. Try a smaller one.");
 }
 
+async function encodeImageFile(file, maxSide, maxChars) {
+  const image = await decodeImageFile(file);
+  try {
+    return encodeDecodedImage(image, maxSide, maxChars);
+  } finally {
+    image.close?.();
+  }
+}
+
 function encodeBannerImage(file) {
   return encodeImageFile(file, 1800, MEDIA_MAX_CHARS);
 }
 
 async function encodeChatImage(file) {
-  if (!file.type.startsWith("image/")) throw new Error("Pick a picture file (JPEG, PNG or WebP).");
-  const full = await encodeImageFile(file, 1600, CHAT_IMAGE_MAX_CHARS);
-  const thumb = await encodeImageFile(file, 520, CHAT_THUMB_MAX_CHARS);
-  return { full, thumb };
+  // Some Android pickers hand over an empty type, so also accept by extension.
+  if (file.type && !file.type.startsWith("image/")) throw new Error("Pick a picture file (JPEG, PNG or WebP).");
+  const image = await decodeImageFile(file);
+  try {
+    return {
+      full: encodeDecodedImage(image, 1600, CHAT_IMAGE_MAX_CHARS),
+      thumb: encodeDecodedImage(image, 520, CHAT_THUMB_MAX_CHARS),
+    };
+  } finally {
+    image.close?.();
+  }
 }
 
 function isJpegDataUrl(value) {
