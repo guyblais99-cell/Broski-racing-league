@@ -2793,8 +2793,8 @@ input[readonly] {
   height: clamp(190px, 34vw, 380px);
   margin: -1.5rem -1.25rem 0;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(180deg, #000 52%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 52%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 70%, transparent 100%);
 }
 
 .home-hero-img {
@@ -2817,6 +2817,16 @@ input[readonly] {
     radial-gradient(ellipse 60% 80% at 25% 0%, rgba(255, 59, 59, 0.32), transparent 70%),
     radial-gradient(ellipse 50% 70% at 85% 15%, rgba(255, 138, 61, 0.24), transparent 70%),
     linear-gradient(160deg, #1a2230, #0b0e14 75%);
+}
+
+.home-hero-default-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Keep the league logo (top left) in view when the banner is cropped. */
+  object-position: 15% 20%;
 }
 
 .home-hero-logo {
@@ -2856,11 +2866,11 @@ input[readonly] {
     margin: -1.5rem 0 0;
     border-radius: 0 0 var(--radius) var(--radius);
     -webkit-mask-image:
-      linear-gradient(180deg, #000 52%, transparent 100%),
+      linear-gradient(180deg, #000 70%, transparent 100%),
       linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
     -webkit-mask-composite: source-in;
     mask-image:
-      linear-gradient(180deg, #000 52%, transparent 100%),
+      linear-gradient(180deg, #000 70%, transparent 100%),
       linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
     mask-composite: intersect;
   }
@@ -2869,7 +2879,7 @@ input[readonly] {
 .home-hero + .daily-message-card {
   position: relative;
   z-index: 2;
-  margin-top: -3.5rem;
+  margin-top: -1.25rem;
   background: linear-gradient(145deg, rgba(255, 138, 61, 0.12), rgba(22, 28, 39, 0.86) 55%);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -3551,6 +3561,10 @@ input[readonly] {
     box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.55);
   }
 
+  .main-nav.as-sheet .nav-link.in-tab-bar {
+    display: none;
+  }
+
   .notify-toasts {
     bottom: calc(76px + env(safe-area-inset-bottom));
   }
@@ -3653,8 +3667,8 @@ input[readonly] {
   left: clamp(0.8rem, 3vw, 1.8rem);
   z-index: 1;
   align-items: center;
-  gap: 0.7rem;
-  padding: 0.45rem 0.95rem 0.45rem 0.45rem;
+  gap: 0.45rem;
+  padding: 0.25rem 0.7rem 0.25rem 0.25rem;
   border-radius: 999px;
   background: rgba(11, 14, 20, 0.62);
   -webkit-backdrop-filter: blur(8px);
@@ -3667,9 +3681,9 @@ input[readonly] {
 }
 
 .home-hero-feature-logo {
-  width: clamp(38px, 7vw, 56px);
+  width: clamp(24px, 4vw, 34px);
   height: auto;
-  border-radius: 12px;
+  border-radius: 8px;
 }
 
 .home-hero-feature-text {
@@ -3679,7 +3693,7 @@ input[readonly] {
 }
 
 .home-hero-feature-label {
-  font-size: 0.7rem;
+  font-size: 0.58rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--accent-2);
@@ -3688,7 +3702,7 @@ input[readonly] {
 .home-hero-feature-name {
   font-family: var(--display);
   font-weight: 800;
-  font-size: clamp(1rem, 2.6vw, 1.5rem);
+  font-size: clamp(0.78rem, 1.6vw, 1rem);
   color: #fff;
 }
 

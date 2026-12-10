@@ -4241,6 +4241,13 @@ document.querySelectorAll("[data-section]").forEach((el) => {
   });
 });
 // The full menu opens as a dropdown from the header button, or as a sheet above the bottom bar from More.
+// The More sheet skips pages that already have a bottom-bar tab.
+{
+  const tabSections = new Set([...document.querySelectorAll(".tab-link[data-section]")].map((t) => t.dataset.section));
+  document.querySelectorAll("#mainNav .nav-link").forEach((link) => {
+    link.classList.toggle("in-tab-bar", tabSections.has(link.dataset.section));
+  });
+}
 function setMainNavOpen(open, asSheet = false) {
   const nav = document.getElementById("mainNav");
   nav.classList.toggle("open", open);
