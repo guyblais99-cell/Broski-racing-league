@@ -96,6 +96,18 @@ service cloud.firestore {
       allow delete: if isBroskiAdmin();
     }
 
+    // Each member's chat read markers: per topic, the newest message time read on any device.
+    match /chatReads/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['topics', 'updatedAt'])
+        && request.resource.data.topics is map
+        && request.resource.data.topics.size() <= 60
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+
     // Sequential "Visitor N" numbers. Anyone may only add 1.
     match /counters/visitors {
       allow read: if true;

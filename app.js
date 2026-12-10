@@ -381,6 +381,10 @@ let selectedSeasonId = null;
 let adminSeasonId = null;
 let hubReadTopic = "";
 let hubSeenMessageIds = new Set();
+// Signed-in members: per topic, the newest message time they've read on any device (chatReads/{uid}).
+let hubSyncedReadUpTo = {};
+let unsubChatReads = null;
+let chatReadsUid = null;
 let hubReadStateInitialized = false;
 let hubMessageSourceReady = false;
 let hubVisibleMessageCount = HUB_CHAT_PAGE_SIZE;
@@ -1239,6 +1243,7 @@ async function initFirebase() {
       }
       updateAdminAccess();
       if (user) recordMemberVisit(user);
+      listenChatReads(user);
     });
     await auth.authStateReady();
     await loadFromFirestore();
@@ -2717,7 +2722,7 @@ function renderHub() {
   const unreadCountsByTopic = new Map();
   if (hubMessageSourceReady) {
     (data.messages || []).forEach((message) => {
-      if (hubSeenMessageIds.has(message.id)) return;
+      if (isHubMessageRead(message)) return;
       const topic = message.topic || "General";
       unreadCountsByTopic.set(topic, (unreadCountsByTopic.get(topic) || 0) + 1);
     });
@@ -2847,6 +2852,39 @@ function persistHubDisplayName(name) {
   }
 }
 
+function isHubMessageRead(message) {
+  if (hubSeenMessageIds.has(message.id)) return true;
+  const upTo = hubSyncedReadUpTo[message.topic || "General"];
+  return typeof upTo === "number" && message.ts <= upTo;
+}
+
+// Follows the member's read markers so reading on one device clears the counts on the others.
+function listenChatReads(user) {
+  if (chatReadsUid === (user?.uid || null)) return;
+  unsubChatReads?.();
+  unsubChatReads = null;
+  chatReadsUid = user?.uid || null;
+  hubSyncedReadUpTo = {};
+  if (!user || !useFirebase) return;
+  unsubChatReads = onSnapshot(doc(db, "chatReads", user.uid), (snap) => {
+    const topics = snap.exists() ? snap.data().topics : null;
+    hubSyncedReadUpTo = topics && typeof topics === "object" ? { ...topics } : {};
+    if (hubMessageSourceReady) {
+      // The viewer is reading this topic right now, so anything newer here is read too.
+      if (document.getElementById("hub").classList.contains("active") && hubReadTopic) markHubTopicRead(hubReadTopic);
+      renderHub();
+    }
+  }, (error) => console.error("Could not follow chat read markers", error));
+}
+
+function saveSyncedTopicRead(topic, upTo) {
+  if (!useFirebase || !authUser || chatReadsUid !== authUser.uid) return;
+  if (!(upTo > (hubSyncedReadUpTo[topic] || 0))) return;
+  hubSyncedReadUpTo[topic] = upTo;
+  setDoc(doc(db, "chatReads", authUser.uid), { topics: { [topic]: upTo }, updatedAt: Date.now() }, { merge: true })
+    .catch((error) => console.error("Could not sync chat read marker", error));
+}
+
 function persistHubReadState() {
   try {
     localStorage.setItem(HUB_READ_STATE_KEY, JSON.stringify([...hubSeenMessageIds]));
@@ -2887,7 +2925,7 @@ function updateHubUnreadIndicators() {
     return;
   }
   initializeHubReadState();
-  const unreadCount = (data.messages || []).filter((message) => !hubSeenMessageIds.has(message.id)).length;
+  const unreadCount = (data.messages || []).filter((message) => !isHubMessageRead(message)).length;
   badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
   badge.hidden = unreadCount === 0;
   badge.setAttribute("aria-label", `${unreadCount} new chat message${unreadCount === 1 ? "" : "s"}`);
@@ -2902,13 +2940,17 @@ function markHubTopicRead(topic) {
   if (!topic || !hubMessageSourceReady) return;
   initializeHubReadState();
   let changed = false;
+  let newest = 0;
   (data.messages || []).forEach((message) => {
-    if ((message.topic || "General") === topic && !hubSeenMessageIds.has(message.id)) {
+    if ((message.topic || "General") !== topic) return;
+    newest = Math.max(newest, message.ts || 0);
+    if (!hubSeenMessageIds.has(message.id)) {
       hubSeenMessageIds.add(message.id);
       changed = true;
     }
   });
   if (changed) persistHubReadState();
+  saveSyncedTopicRead(topic, newest);
   updateHubUnreadIndicators();
 }
 
