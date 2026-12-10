@@ -2103,6 +2103,7 @@ function renderHome() {
       latestRace,
       true
     );
+    refreshHighlightCarousels();
   } else {
     homeRaceHighlights.classList.add("hidden");
     homeRaceHighlights.innerHTML = "";
@@ -2241,12 +2242,79 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", vi
           ${headingActions}
           ${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}
         </div>
-        <div class="race-highlight-grid">${highlights.join("")}</div>
+        <div class="race-highlight-carousel">
+          <button type="button" class="highlight-nav prev" data-highlight-nav="-1" aria-label="Previous highlights" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+          </button>
+          <div class="race-highlight-grid">${highlights.join("")}</div>
+          <button type="button" class="highlight-nav next" data-highlight-nav="1" aria-label="More highlights" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </button>
+        </div>
       </section>`
     : "";
 }
 
 let activeHighlightDrag = null;
+const highlightGridObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver((entries) => entries.forEach((entry) => updateHighlightCarousel(entry.target)))
+  : null;
+
+// Shows the arrows and edge fades only where there is more to scroll to.
+function updateHighlightCarousel(grid) {
+  const carousel = grid.closest(".race-highlight-carousel");
+  if (!carousel) return;
+  const max = grid.scrollWidth - grid.clientWidth;
+  const atStart = grid.scrollLeft <= 2;
+  const atEnd = grid.scrollLeft >= max - 2;
+  carousel.classList.toggle("can-prev", max > 2 && !atStart);
+  carousel.classList.toggle("can-next", max > 2 && !atEnd);
+  carousel.querySelector(".highlight-nav.prev").hidden = max <= 2 || atStart;
+  carousel.querySelector(".highlight-nav.next").hidden = max <= 2 || atEnd;
+}
+
+function refreshHighlightCarousels() {
+  requestAnimationFrame(() => {
+    document.querySelectorAll(".race-highlight-grid").forEach((grid) => {
+      if (!grid.dataset.carousel) {
+        grid.dataset.carousel = "1";
+        grid.addEventListener("scroll", () => updateHighlightCarousel(grid), { passive: true });
+        highlightGridObserver?.observe(grid);
+      }
+      updateHighlightCarousel(grid);
+    });
+  });
+}
+
+// Left edges of each card, relative to the grid's scroll position.
+function getHighlightStops(grid) {
+  const max = grid.scrollWidth - grid.clientWidth;
+  const gridLeft = grid.getBoundingClientRect().left;
+  const padding = parseFloat(getComputedStyle(grid).scrollPaddingLeft) || 0;
+  const stops = [...grid.children].map((card, index) =>
+    index === 0 ? 0 : Math.min(max, Math.max(0, card.getBoundingClientRect().left - gridLeft + grid.scrollLeft - padding))
+  );
+  return [...new Set(stops.map(Math.round))].sort((a, b) => a - b);
+}
+
+function scrollHighlightGrid(grid, direction) {
+  const stops = getHighlightStops(grid);
+  const current = grid.scrollLeft;
+  // Move by about one view's worth of cards, landing on a card edge.
+  const target = direction > 0
+    ? stops.filter((stop) => stop > current + 4 && stop <= current + grid.clientWidth * 0.9).pop() ??
+      stops.find((stop) => stop > current + 4) ?? current
+    : stops.find((stop) => stop >= current - grid.clientWidth && stop < current - 4) ??
+      stops.filter((stop) => stop < current - 4).pop() ?? 0;
+  grid.scrollTo({ left: target, behavior: "smooth" });
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target instanceof Element && event.target.closest("[data-highlight-nav]");
+  if (!button) return;
+  const grid = button.closest(".race-highlight-carousel")?.querySelector(".race-highlight-grid");
+  if (grid) scrollHighlightGrid(grid, Number(button.dataset.highlightNav));
+});
 
 document.addEventListener("pointerdown", (event) => {
   if (event.pointerType !== "mouse" || event.button !== 0 || !(event.target instanceof Element)) return;
@@ -2256,26 +2324,56 @@ document.addEventListener("pointerdown", (event) => {
     grid,
     pointerId: event.pointerId,
     startX: event.clientX,
-    startScrollLeft: grid.scrollLeft
+    startScrollLeft: grid.scrollLeft,
+    lastX: event.clientX,
+    lastTime: event.timeStamp,
+    velocity: 0,
+    moved: false
   };
-  grid.classList.add("is-dragging");
   grid.setPointerCapture(event.pointerId);
 });
 
 document.addEventListener("pointermove", (event) => {
-  if (!activeHighlightDrag || event.pointerId !== activeHighlightDrag.pointerId) return;
-  const delta = event.clientX - activeHighlightDrag.startX;
-  if (Math.abs(delta) > 3) event.preventDefault();
-  activeHighlightDrag.grid.scrollLeft = activeHighlightDrag.startScrollLeft - delta;
+  const drag = activeHighlightDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const delta = event.clientX - drag.startX;
+  if (!drag.moved && Math.abs(delta) < 4) return;
+  if (!drag.moved) {
+    drag.moved = true;
+    // Snapping fights a mouse drag, so turn it off until the drag ends.
+    drag.grid.classList.add("is-dragging");
+  }
+  event.preventDefault();
+  const elapsed = Math.max(1, event.timeStamp - drag.lastTime);
+  drag.velocity = 0.8 * ((event.clientX - drag.lastX) / elapsed) + 0.2 * drag.velocity;
+  drag.lastX = event.clientX;
+  drag.lastTime = event.timeStamp;
+  drag.grid.scrollLeft = drag.startScrollLeft - delta;
 });
 
 function finishHighlightDrag(event) {
-  if (!activeHighlightDrag || event.pointerId !== activeHighlightDrag.pointerId) return;
-  const { grid } = activeHighlightDrag;
-  grid.classList.remove("is-dragging");
+  const drag = activeHighlightDrag;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const { grid } = drag;
   if (grid.hasPointerCapture(event.pointerId)) grid.releasePointerCapture(event.pointerId);
   activeHighlightDrag = null;
+  if (!drag.moved) return;
+  // Glide on a little in the direction of the flick, then settle on the nearest card.
+  const recent = event.timeStamp - drag.lastTime < 80 ? drag.velocity : 0;
+  const projected = grid.scrollLeft - recent * 220;
+  const stops = getHighlightStops(grid);
+  const target = stops.reduce((best, stop) =>
+    Math.abs(stop - projected) < Math.abs(best - projected) ? stop : best, stops[0] ?? 0);
+  grid.scrollTo({ left: target, behavior: "smooth" });
+  const restoreSnap = () => grid.classList.remove("is-dragging");
+  if ("onscrollend" in window) grid.addEventListener("scrollend", restoreSnap, { once: true });
+  else setTimeout(restoreSnap, 500);
+  // A drag shouldn't also count as a click on a link inside a card.
+  const swallowClick = (clickEvent) => clickEvent.preventDefault();
+  grid.addEventListener("click", swallowClick, { capture: true, once: true });
+  setTimeout(() => grid.removeEventListener("click", swallowClick, { capture: true }), 0);
 }
+window.addEventListener("resize", refreshHighlightCarousels);
 
 document.addEventListener("pointerup", finishHighlightDrag);
 document.addEventListener("pointercancel", finishHighlightDrag);
@@ -2432,6 +2530,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           }
         )
         .join("")}</tbody></table></div>`;
+  refreshHighlightCarousels();
 }
 
 function renderSeasonSelector() {

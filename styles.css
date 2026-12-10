@@ -1042,6 +1042,99 @@ main {
 
   .race-highlight-grid.is-dragging {
     cursor: grabbing;
+    scroll-snap-type: none;
+  }
+}
+
+.race-highlight-grid {
+  scroll-behavior: smooth;
+}
+
+.race-highlight-grid.is-dragging {
+  scroll-behavior: auto;
+}
+
+/* Fade the edge that has more cards behind it, so it's clear the row scrolls. */
+.race-highlight-carousel {
+  position: relative;
+}
+
+.race-highlight-carousel .race-highlight-grid {
+  --fade-left: 0px;
+  --fade-right: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent 100%);
+}
+
+.race-highlight-carousel.can-prev .race-highlight-grid {
+  --fade-left: 48px;
+}
+
+.race-highlight-carousel.can-next .race-highlight-grid {
+  --fade-right: 64px;
+}
+
+.highlight-nav {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .highlight-nav {
+    position: absolute;
+    top: calc(50% - 0.25rem);
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: rgba(11, 14, 20, 0.85);
+    color: var(--text);
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    transform: translateY(-50%);
+    transition: background 0.15s, border-color 0.15s, transform 0.15s;
+  }
+
+  .highlight-nav[hidden] {
+    display: none;
+  }
+
+  .highlight-nav:hover {
+    border-color: var(--accent-2);
+    background: rgba(28, 33, 45, 0.95);
+    transform: translateY(-50%) scale(1.06);
+  }
+
+  .highlight-nav.prev {
+    left: 0;
+  }
+
+  .highlight-nav.next {
+    right: 0;
+  }
+
+  /* Cards stop clear of the back arrow instead of under it. */
+  .race-highlight-carousel .race-highlight-grid {
+    scroll-padding-left: 48px;
+  }
+
+  .highlight-nav svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .race-highlight-grid {
+    scroll-behavior: auto;
   }
 }
 
@@ -3120,7 +3213,8 @@ input[readonly] {
 }
 
 .home-race-highlights .race-highlight {
-  flex: 0 0 max(160px, calc(50% - 0.3rem));
+  /* About 2.3 cards per view, so the next one always peeks in. */
+  flex: 0 0 max(150px, calc((100% - 1.2rem) / 2.3));
   gap: 0.2rem;
   padding: 0.9rem 1rem;
   border-radius: 12px;
