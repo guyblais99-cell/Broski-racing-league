@@ -120,7 +120,7 @@ The cached app shell can open without a connection; Firebase data still requires
 - Results — choose a season to view per-round results, highlights, stats, and optional YouTube race links; mobile results use compact driver cards with expandable stats
 - About — league overview and how results are uploaded and calculated
 - Season history — standings and race-by-race results for past seasons
-- Daily message — admin announcements with optional one-vote-per-browser polls
+- Daily message — admin announcements with optional one-vote-per-browser polls, plus extra messages and polls listed under it
 - Drivers — roster from results
 - Group Chat — separate topic boards, full-page message history with older messages loaded as you scroll, and Admin tools to filter and delete messages; the mobile composer collapses by default
 - Standings — public protest form with an optional replay timestamp; submissions are available to admins in the Community section

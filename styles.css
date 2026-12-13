@@ -459,6 +459,33 @@ main {
   margin: 0.5rem 0 0;
 }
 
+.daily-item + .daily-item {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.daily-post-admin-list {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.daily-post-admin-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+}
+
+.daily-post-admin-item .daily-message-text {
+  overflow-wrap: anywhere;
+}
+
 .season-picker {
   max-width: 320px;
 }

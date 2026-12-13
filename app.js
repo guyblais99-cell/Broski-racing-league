@@ -284,6 +284,7 @@ const defaultData = {
   protests: [],
   dailyMessage: null,
   dailyVotes: [],
+  dailyPosts: [],
   seasons: [],
   activeSeasonId: "season-current"
 };
@@ -376,7 +377,8 @@ let listedAdmin = false;
 let data = structuredClone(defaultData);
 let unsubMessages = null;
 let unsubDailyMessage = null;
-let unsubDailyVotes = null;
+// Poll id -> unsubscribe, one vote listener per poll on the home page.
+let unsubDailyVotes = new Map();
 let selectedSeasonId = null;
 let adminSeasonId = null;
 let hubReadTopic = "";
@@ -477,6 +479,7 @@ function ensureSeasonModel() {
   data.protests = Array.isArray(data.protests) ? data.protests : [];
   data.dailyMessage = data.dailyMessage || null;
   data.dailyVotes = Array.isArray(data.dailyVotes) ? data.dailyVotes : [];
+  data.dailyPosts = Array.isArray(data.dailyPosts) ? data.dailyPosts.filter((post) => post?.id && post.text) : [];
   data.seasons = Array.isArray(data.seasons) ? data.seasons : [];
   data.seasons = data.seasons.filter((season) => season && typeof season === "object").map((season) => {
     const schedule = Array.isArray(season.schedule) ? season.schedule : [];
@@ -1362,13 +1365,11 @@ async function loadFromFirestore() {
       activateSeason(active);
     }
   }
-  const dailyMessageSnap = await getDoc(doc(db, "dailyMessages", "current"));
-  data.dailyMessage = dailyMessageSnap.exists() ? dailyMessageSnap.data() : null;
-  data.dailyVotes = [];
-  if (data.dailyMessage?.isPoll) {
-    const votesSnap = await getDocs(query(collection(db, "dailyPollVotes"), where("pollId", "==", data.dailyMessage.id)));
-    data.dailyVotes = votesSnap.docs.map((d) => d.data());
-  }
+  const dailySnap = await getDocs(collection(db, "dailyMessages"));
+  applyDailyDocs(dailySnap.docs);
+  const voteSnaps = await Promise.all(dailyPolls().map((poll) =>
+    getDocs(query(collection(db, "dailyPollVotes"), where("pollId", "==", poll.id)))));
+  data.dailyVotes = voteSnaps.flatMap((snap) => snap.docs.map((d) => d.data()));
   ensureSeasonModel();
   refreshAll();
 }
@@ -1548,43 +1549,67 @@ function getVoterId() {
   return voterId;
 }
 
-async function loadDailyVotes() {
-  const poll = data.dailyMessage;
-  if (!poll?.isPoll) {
-    data.dailyVotes = [];
-    return;
-  }
-  if (useFirebase) {
-    const snap = await getDocs(query(collection(db, "dailyPollVotes"), where("pollId", "==", poll.id)));
-    data.dailyVotes = snap.docs.map((d) => d.data());
-  } else {
-    data.dailyVotes = (data.dailyVotes || []).filter((vote) => vote.pollId === poll.id);
-  }
+// The daily message lives at dailyMessages/current. The extra messages and polls shown under it
+// live in the same collection, each stored under its own id.
+function applyDailyDocs(docs) {
+  data.dailyMessage = null;
+  data.dailyPosts = [];
+  docs.forEach((d) => {
+    const item = d.data();
+    if (d.id === "current") data.dailyMessage = item;
+    else if (item?.text) data.dailyPosts.push({ ...item, id: d.id });
+  });
+  data.dailyPosts.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+
+function dailyItems() {
+  return [data.dailyMessage, ...(data.dailyPosts || [])].filter((item) => item?.id && item.text);
+}
+
+function dailyPolls() {
+  return dailyItems().filter((item) => item.isPoll);
+}
+
+function setPollVotes(pollId, votes) {
+  data.dailyVotes = [...(data.dailyVotes || []).filter((vote) => vote.pollId !== pollId), ...votes];
+}
+
+async function loadDailyVotes(pollId) {
+  if (!useFirebase) return;
+  const snap = await getDocs(query(collection(db, "dailyPollVotes"), where("pollId", "==", pollId)));
+  setPollVotes(pollId, snap.docs.map((d) => d.data()));
 }
 
 function listenDailyMessage() {
   if (unsubDailyMessage) unsubDailyMessage();
-  let lastDailyId = data.dailyMessage?.id || null;
-  unsubDailyMessage = onSnapshot(doc(db, "dailyMessages", "current"), (snap) => {
-    if (unsubDailyVotes) unsubDailyVotes();
-    unsubDailyVotes = null;
-    data.dailyMessage = snap.exists() ? snap.data() : null;
-    const dailyId = data.dailyMessage?.id || null;
-    if (dailyId && dailyId !== lastDailyId && !snap.metadata.hasPendingWrites) notifier?.onDailyMessage(data.dailyMessage);
-    lastDailyId = dailyId;
-    if (!data.dailyMessage?.isPoll) {
-      data.dailyVotes = [];
-      renderDailyMessage();
-      return;
-    }
-    const votesQuery = query(collection(db, "dailyPollVotes"), where("pollId", "==", data.dailyMessage.id));
-    unsubDailyVotes = onSnapshot(votesQuery, (votesSnap) => {
-      data.dailyVotes = votesSnap.docs.map((d) => d.data());
-      renderDailyMessage();
-    }, (error) => {
-      console.error("Daily poll listener failed", error);
-      setStatusBanner("Daily poll could not be refreshed.");
+  const knownIds = new Set(dailyItems().map((item) => item.id));
+  unsubDailyMessage = onSnapshot(collection(db, "dailyMessages"), (snap) => {
+    applyDailyDocs(snap.docs);
+    dailyItems().forEach((item) => {
+      if (!knownIds.has(item.id) && !snap.metadata.hasPendingWrites) notifier?.onDailyMessage(item);
+      knownIds.add(item.id);
     });
+    const pollIds = new Set(dailyPolls().map((poll) => poll.id));
+    unsubDailyVotes.forEach((unsub, pollId) => {
+      if (pollIds.has(pollId)) return;
+      unsub();
+      unsubDailyVotes.delete(pollId);
+    });
+    data.dailyVotes = (data.dailyVotes || []).filter((vote) => pollIds.has(vote.pollId));
+    pollIds.forEach((pollId) => {
+      if (unsubDailyVotes.has(pollId)) return;
+      const votesQuery = query(collection(db, "dailyPollVotes"), where("pollId", "==", pollId));
+      unsubDailyVotes.set(pollId, onSnapshot(votesQuery, (votesSnap) => {
+        setPollVotes(pollId, votesSnap.docs.map((d) => d.data()));
+        renderDailyMessage();
+        renderAdminDailyPosts();
+      }, (error) => {
+        console.error("Daily poll listener failed", error);
+        setStatusBanner("Daily poll could not be refreshed.");
+      }));
+    });
+    renderDailyMessage();
+    renderAdminDailyPosts();
   }, (error) => {
     console.error("Daily message listener failed", error);
     setStatusBanner("Daily message could not be refreshed.");
@@ -1665,8 +1690,9 @@ function renderMessageBody(text) {
 }
 
 async function saveDailyMessage(message) {
+  const previousId = data.dailyMessage?.id;
   data.dailyMessage = message;
-  data.dailyVotes = [];
+  data.dailyVotes = data.dailyVotes.filter((vote) => vote.pollId !== previousId);
   if (useFirebase) {
     await setDoc(doc(db, "dailyMessages", "current"), message);
   } else {
@@ -1676,8 +1702,9 @@ async function saveDailyMessage(message) {
 }
 
 async function clearDailyMessage() {
+  const previousId = data.dailyMessage?.id;
   data.dailyMessage = null;
-  data.dailyVotes = [];
+  data.dailyVotes = data.dailyVotes.filter((vote) => vote.pollId !== previousId);
   if (useFirebase) {
     await deleteDoc(doc(db, "dailyMessages", "current"));
   } else {
@@ -1686,21 +1713,45 @@ async function clearDailyMessage() {
   }
 }
 
-async function castDailyPollVote(optionIndex) {
-  const poll = data.dailyMessage;
+async function addDailyPost(post) {
+  if (useFirebase) {
+    await setDoc(doc(db, "dailyMessages", post.id), post);
+  } else {
+    data.dailyPosts.push(post);
+    saveLocal();
+    renderDailyMessage();
+    renderAdminDailyPosts();
+  }
+}
+
+async function deleteDailyPost(postId) {
+  if (useFirebase) {
+    await deleteDoc(doc(db, "dailyMessages", postId));
+  } else {
+    data.dailyPosts = data.dailyPosts.filter((post) => post.id !== postId);
+    data.dailyVotes = data.dailyVotes.filter((vote) => vote.pollId !== postId);
+    saveLocal();
+    renderDailyMessage();
+    renderAdminDailyPosts();
+  }
+}
+
+async function castDailyPollVote(pollId, optionIndex) {
+  const poll = dailyPolls().find((item) => item.id === pollId);
   if (!poll?.isPoll || !Number.isInteger(optionIndex) || !poll.options?.[optionIndex]) return;
   const voterId = getVoterId();
   if (data.dailyVotes.some((vote) => vote.pollId === poll.id && vote.voterId === voterId)) return;
   const vote = { pollId: poll.id, optionIndex, voterId, ts: Date.now() };
   if (useFirebase) {
     await setDoc(doc(db, "dailyPollVotes", `${poll.id}_${voterId}`), vote);
-    await loadDailyVotes();
+    await loadDailyVotes(poll.id);
   } else {
     data.dailyVotes.push(vote);
     saveLocal();
   }
   localStorage.setItem(`broski_poll_voted_${poll.id}`, "1");
   renderDailyMessage();
+  renderAdminDailyPosts();
 }
 
 async function postMessage(name, text, topic, picture = null) {
@@ -2954,41 +3005,80 @@ function markHubTopicRead(topic) {
   updateHubUnreadIndicators();
 }
 
+function dailyItemHtml(item, heading) {
+  if (!item.isPoll) {
+    return `<div class="daily-message-heading">${heading}</div>
+      <p class="daily-message-text">${escapeHtml(item.text)}</p>`;
+  }
+  const votes = (data.dailyVotes || []).filter((vote) => vote.pollId === item.id);
+  const voterId = getVoterId();
+  const voted = votes.some((vote) => vote.voterId === voterId) ||
+    localStorage.getItem(`broski_poll_voted_${item.id}`) === "1";
+  const total = votes.length;
+  return `<div class="daily-message-heading">${heading}</div>
+    <p class="daily-message-text">${escapeHtml(item.text)}</p>
+    <div class="daily-poll-options">${(item.options || []).map((option, index) => {
+      const count = votes.filter((vote) => vote.optionIndex === index).length;
+      const percent = total ? Math.round((count / total) * 100) : 0;
+      return `<button type="button" class="daily-poll-option" data-poll-id="${escapeHtml(item.id)}" data-option-index="${index}" ${voted ? "disabled" : ""}>
+        <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
+      </button>`;
+    }).join("")}</div>
+    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting!" : ""}</p>`;
+}
+
+// The daily message first, then the extra messages and polls in the order they were added.
 function renderDailyMessage() {
   const card = document.getElementById("dailyMessageCard");
-  const message = data.dailyMessage;
-  if (!message?.text) {
+  const message = data.dailyMessage?.text ? data.dailyMessage : null;
+  const posts = (data.dailyPosts || []).filter((post) => post.text);
+  if (!message && !posts.length) {
     card.classList.add("hidden");
     card.innerHTML = "";
     return;
   }
   card.classList.remove("hidden");
-  if (!message.isPoll) {
-    card.innerHTML = `<div class="daily-message-heading">Daily message</div>
-      <p class="daily-message-text">${escapeHtml(message.text)}</p>`;
-    return;
-  }
-  const votes = (data.dailyVotes || []).filter((vote) => vote.pollId === message.id);
-  const voterId = getVoterId();
-  const voted = votes.some((vote) => vote.voterId === voterId) ||
-    localStorage.getItem(`broski_poll_voted_${message.id}`) === "1";
-  const total = votes.length;
-  card.innerHTML = `<div class="daily-message-heading">Daily poll</div>
-    <p class="daily-message-text">${escapeHtml(message.text)}</p>
-    <div class="daily-poll-options">${(message.options || []).map((option, index) => {
-      const count = votes.filter((vote) => vote.optionIndex === index).length;
-      const percent = total ? Math.round((count / total) * 100) : 0;
-      return `<button type="button" class="daily-poll-option" data-option-index="${index}" ${voted ? "disabled" : ""}>
-        <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
-      </button>`;
-    }).join("")}</div>
-    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting!" : ""}</p>`;
+  const sections = [];
+  if (message) sections.push(dailyItemHtml(message, message.isPoll ? "Daily poll" : "Daily message"));
+  posts.forEach((post) => sections.push(dailyItemHtml(post, post.isPoll ? "Poll" : "Message")));
+  card.innerHTML = sections.map((html) => `<section class="daily-item">${html}</section>`).join("");
   card.querySelectorAll(".daily-poll-option").forEach((button) => {
     button.addEventListener("click", async () => {
       try {
-        await castDailyPollVote(Number(button.dataset.optionIndex));
+        await castDailyPollVote(button.dataset.pollId, Number(button.dataset.optionIndex));
       } catch (error) {
         alert(`Could not save your vote: ${error.message}`);
+      }
+    });
+  });
+}
+
+function renderAdminDailyPosts() {
+  const list = document.getElementById("adminDailyPostList");
+  if (!list) return;
+  const posts = data.dailyPosts || [];
+  if (!posts.length) {
+    list.innerHTML = `<p class="muted small">Nothing added yet.</p>`;
+    return;
+  }
+  list.innerHTML = posts.map((post) => {
+    const votes = post.isPoll ? (data.dailyVotes || []).filter((vote) => vote.pollId === post.id).length : 0;
+    return `<div class="daily-post-admin-item">
+      <div>
+        <div class="daily-message-heading">${post.isPoll ? `Poll · ${votes} ${votes === 1 ? "vote" : "votes"}` : "Message"}</div>
+        <p class="daily-message-text">${escapeHtml(post.text)}</p>
+      </div>
+      <button type="button" class="btn small danger" data-delete-daily-post="${escapeHtml(post.id)}">Delete</button>
+    </div>`;
+  }).join("");
+  list.querySelectorAll("[data-delete-daily-post]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (useFirebase && !adminUser) return alert("Login required.");
+      if (!confirm("Delete this from the home page?")) return;
+      try {
+        await deleteDailyPost(button.dataset.deleteDailyPost);
+      } catch (error) {
+        alert(`Could not delete it: ${error.message}`);
       }
     });
   });
@@ -3103,6 +3193,7 @@ function fillAdminForms() {
   document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !data.dailyMessage?.isPoll);
   renderAdminTopics();
+  renderAdminDailyPosts();
   document.getElementById("seasonFirstRaceDate").value = season?.firstRaceDate || "";
   document.getElementById("seasonRaceTime").value = season?.raceTime || "";
   document.getElementById("seasonTimezoneHint").textContent =
@@ -4493,7 +4584,8 @@ document.getElementById("resetDataBtn").addEventListener("click", async () => {
       drops: defaultData.drops,
       activeSeasonId: defaultData.activeSeasonId
     });
-    await deleteDoc(doc(db, "dailyMessages", "current"));
+    const dailySnap = await getDocs(collection(db, "dailyMessages"));
+    for (const dailyDoc of dailySnap.docs) await deleteDoc(dailyDoc.ref);
     await loadFromFirestore();
     alert("Firestore demo data restored.");
   } else {
@@ -4899,6 +4991,40 @@ document.getElementById("clearDailyMessageBtn").addEventListener("click", async 
   alert("Daily message cleared.");
 });
 
+document.getElementById("dailyPostIsPoll").addEventListener("change", (event) => {
+  document.getElementById("dailyPostOptionsRow").classList.toggle("hidden", !event.target.checked);
+});
+
+document.getElementById("addDailyPostBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const text = document.getElementById("dailyPostText").value.trim();
+  const isPoll = document.getElementById("dailyPostIsPoll").checked;
+  if (!text) return alert("Enter a message.");
+  const options = isPoll
+    ? document.getElementById("dailyPostOptions").value.split("\n").map((option) => option.trim()).filter(Boolean)
+    : [];
+  if (isPoll && (options.length < 2 || options.length > 10)) {
+    return alert("A poll needs between 2 and 10 options.");
+  }
+  const post = {
+    id: `post-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    text,
+    isPoll,
+    options,
+    createdAt: Date.now()
+  };
+  try {
+    await addDailyPost(post);
+  } catch (error) {
+    return alert(`Could not add it: ${error.message}`);
+  }
+  document.getElementById("dailyPostText").value = "";
+  document.getElementById("dailyPostOptions").value = "";
+  document.getElementById("dailyPostIsPoll").checked = false;
+  document.getElementById("dailyPostOptionsRow").classList.add("hidden");
+  alert(isPoll ? "Poll added." : "Message added.");
+});
+
 document.getElementById("exportDataBtn").addEventListener("click", () => {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -4950,6 +5076,13 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
       } else {
         data.dailyMessage = null;
         await deleteDoc(doc(db, "dailyMessages", "current"));
+      }
+      const dailySnap = await getDocs(collection(db, "dailyMessages"));
+      for (const dailyDoc of dailySnap.docs) {
+        if (dailyDoc.id !== "current") await deleteDoc(dailyDoc.ref);
+      }
+      for (const post of Array.isArray(imported.dailyPosts) ? imported.dailyPosts : []) {
+        if (post?.id && post.id !== "current" && post.text) await setDoc(doc(db, "dailyMessages", post.id), post);
       }
       await saveSettings();
       await loadFromFirestore();

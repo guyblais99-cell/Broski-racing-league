@@ -811,6 +811,25 @@
                 <button type="button" class="btn ghost" id="clearDailyMessageBtn">Clear daily message</button>
               </div>
             </div>
+            <div class="card">
+              <h3>More messages and polls</h3>
+              <p class="muted small">These show under the daily message on the home page, in the order you add them, until you delete them.</p>
+              <div class="form-row">
+                <label for="dailyPostText">Message</label>
+                <textarea id="dailyPostText" rows="3" maxlength="500" placeholder="Add another message for the league"></textarea>
+              </div>
+              <div class="form-row">
+                <label class="checkbox-label"><input type="checkbox" id="dailyPostIsPoll" /> Make this a poll</label>
+              </div>
+              <div class="form-row hidden" id="dailyPostOptionsRow">
+                <label for="dailyPostOptions">Poll options (one per line, up to 10)</label>
+                <textarea id="dailyPostOptions" rows="4" maxlength="500" placeholder="Option one&#10;Option two"></textarea>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn primary" id="addDailyPostBtn">Add to home page</button>
+              </div>
+              <div id="adminDailyPostList" class="daily-post-admin-list"></div>
+            </div>
             <div class="card full-width">
               <div class="admin-chat-toolbar">
                 <div>

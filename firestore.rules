@@ -138,6 +138,13 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isBroskiAdmin();
     }
+    function dailyPollAccepts(docId, vote) {
+      let path = /databases/$(database)/documents/dailyMessages/$(docId);
+      return exists(path)
+        && get(path).data.isPoll == true
+        && get(path).data.id == vote.pollId
+        && vote.optionIndex < get(path).data.options.size();
+    }
     match /dailyPollVotes/{voteId} {
       allow read: if true;
       allow create: if request.resource.data.keys().hasOnly(['pollId', 'optionIndex', 'voterId', 'ts'])
@@ -147,10 +154,10 @@ service cloud.firestore {
         && request.resource.data.voterId.size() == 32
         && request.resource.data.ts is int
         && voteId == request.resource.data.pollId + '_' + request.resource.data.voterId
-        && get(/databases/$(database)/documents/dailyMessages/current).data.isPoll == true
-        && get(/databases/$(database)/documents/dailyMessages/current).data.id == request.resource.data.pollId
         && request.resource.data.optionIndex >= 0
-        && request.resource.data.optionIndex < get(/databases/$(database)/documents/dailyMessages/current).data.options.size();
+        // The daily poll is at dailyMessages/current; polls added under it are stored under their own id.
+        && (dailyPollAccepts('current', request.resource.data)
+          || dailyPollAccepts(request.resource.data.pollId, request.resource.data));
       allow update, delete: if false;
     }
     function isChatJpeg(value, maxSize) {
