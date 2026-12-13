@@ -8,6 +8,7 @@ let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChan
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
 let getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, onSnapshot;
 let query, orderBy, where, limit, startAfter, deleteDoc, writeBatch, serverTimestamp, runTransaction, updateDoc, increment;
+let arrayUnion, arrayRemove;
 
 const LOCAL_KEY = "broski_league_data_v1";
 const HUB_READ_STATE_KEY = "broski_group_chat_seen_messages_v1";
@@ -1229,7 +1230,9 @@ async function initFirebase() {
       serverTimestamp,
       runTransaction,
       updateDoc,
-      increment
+      increment,
+      arrayUnion,
+      arrayRemove
     } = firestoreSdk);
     const app = initializeApp(firebaseConfig);
     auth = getAuth(app);
@@ -1498,8 +1501,34 @@ function normalizeChatMessage(id, message) {
     thumb: isJpegDataUrl(message.thumb) ? message.thumb : "",
     // Only local (no-Firebase) mode keeps the full picture on the message itself.
     image: isJpegDataUrl(message.image) ? message.image : "",
+    replyTo: normalizeReplyTo(message.replyTo),
+    reactions: normalizeReactions(message.reactions),
     ts: message.ts?.toMillis?.() || message.ts || Date.now()
   };
+}
+
+// Reactions under each chat message: who reacted is kept per kind as a list of account ids.
+const CHAT_REACTIONS = [
+  { key: "up", emoji: "👍", label: "Thumbs up" },
+  { key: "down", emoji: "👎", label: "Thumbs down" },
+  { key: "funny", emoji: "😂", label: "Funny" }
+];
+
+function normalizeReactions(reactions) {
+  const result = {};
+  CHAT_REACTIONS.forEach(({ key }) => {
+    const list = reactions?.[key];
+    result[key] = Array.isArray(list) ? list.filter((id) => typeof id === "string") : [];
+  });
+  return result;
+}
+
+// A reply carries a short copy of the message it answers, so it shows even when that one isn't loaded.
+const CHAT_REPLY_QUOTE_CHARS = 120;
+
+function normalizeReplyTo(replyTo) {
+  if (!replyTo || typeof replyTo.id !== "string" || typeof replyTo.name !== "string") return null;
+  return { id: replyTo.id, name: replyTo.name, text: typeof replyTo.text === "string" ? replyTo.text : "" };
 }
 
 async function saveSettings() {
@@ -1754,22 +1783,23 @@ async function castDailyPollVote(pollId, optionIndex) {
   renderAdminDailyPosts();
 }
 
-async function postMessage(name, text, topic, picture = null) {
+async function postMessage(name, text, topic, picture = null, replyTo = null) {
+  const reply = replyTo ? { replyTo } : {};
   if (useFirebase) {
     if (picture) {
       // One batch so the message never shows up without its full-size picture.
       const messageRef = doc(collection(db, "messages"));
       const batch = writeBatch(db);
-      batch.set(messageRef, { name, text, topic, thumb: picture.thumb, ts: serverTimestamp() });
+      batch.set(messageRef, { name, text, topic, thumb: picture.thumb, ...reply, ts: serverTimestamp() });
       batch.set(doc(db, "chatImages", messageRef.id), { dataUrl: picture.full, name, ts: Date.now() });
       await batch.commit();
     } else {
-      await addDoc(collection(db, "messages"), { name, text, topic, ts: serverTimestamp() });
+      await addDoc(collection(db, "messages"), { name, text, topic, ...reply, ts: serverTimestamp() });
     }
     bumpMemberStat("chatPosts");
   } else {
     data.messages = data.messages || [];
-    const message = { id: "m" + Date.now(), name, text, topic, ts: Date.now() };
+    const message = { id: "m" + Date.now(), name, text, topic, ...reply, ts: Date.now() };
     if (picture) Object.assign(message, { thumb: picture.thumb, image: picture.full });
     data.messages.push(message);
     saveLocal();
@@ -2796,6 +2826,7 @@ function renderHub() {
       .join("");
   }
   document.getElementById("hubFeedHeading").textContent = `${hubReadTopic} chat`;
+  if (hubReplyTo && hubReplyTo.topic !== hubReadTopic) setHubReply(null);
   const msgs = (data.messages || [])
     .filter((message) => (message.topic || "General") === hubReadTopic)
     .slice()
@@ -2814,10 +2845,12 @@ function renderHub() {
   feed.innerHTML = `${visibleMessages.length
     ? visibleMessages
     .map(
-      (m) => `<div class="hub-message${mentionsMe(m.text) ? " hub-message-mentioned" : ""}">
+      (m) => `<div class="hub-message${mentionsMe(m.text) || isReplyToMe(m) ? " hub-message-mentioned" : ""}" data-message-id="${escapeHtml(m.id)}">
       <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
+      ${m.replyTo ? `<button type="button" class="hub-reply-quote" data-jump-to="${escapeHtml(m.replyTo.id)}" aria-label="Show the message from ${escapeHtml(m.replyTo.name)} this replies to"><span class="hub-reply-quote-name">↩ ${escapeHtml(m.replyTo.name)}</span><span class="hub-reply-quote-text">${escapeHtml(m.replyTo.text)}</span></button>` : ""}
       ${m.text ? `<div class="body">${renderMessageBody(m.text)}</div>` : ""}
       ${m.thumb ? `<button type="button" class="hub-message-image" data-chat-image="${escapeHtml(m.id)}" aria-label="Open picture from ${escapeHtml(m.name)}"><img src="${m.thumb}" alt="" loading="lazy" /></button>` : ""}
+      ${chatMessageActionsHtml(m)}
     </div>`
     )
     .join("")
@@ -2827,6 +2860,96 @@ function renderHub() {
       : ""}`;
   updateHubUnreadIndicators();
   maybeLoadOlderHubMessages();
+}
+
+function isReplyToMe(message) {
+  return Boolean(message.replyTo) && isMyDriverName(message.replyTo.name);
+}
+
+function chatMessageActionsHtml(message) {
+  const me = myReactionId();
+  const reactions = CHAT_REACTIONS.map(({ key, emoji, label }) => {
+    const ids = message.reactions?.[key] || [];
+    const mine = Boolean(me) && ids.includes(me);
+    return `<button type="button" class="hub-reaction${mine ? " mine" : ""}" data-react="${key}" data-message="${escapeHtml(message.id)}" aria-pressed="${mine}" aria-label="${label}${ids.length ? `, ${ids.length}` : ""}" title="${label}">${emoji}${ids.length ? `<span class="hub-reaction-count">${ids.length}</span>` : ""}</button>`;
+  }).join("");
+  return `<div class="hub-message-actions">${reactions}<button type="button" class="hub-reply-btn" data-reply="${escapeHtml(message.id)}">↩ Reply</button></div>`;
+}
+
+// Signed-in accounts react under their account id; the local (no-Firebase) mode uses one fixed id.
+function myReactionId() {
+  return useFirebase ? authUser?.uid || "" : "local";
+}
+
+function findChatMessage(messageId) {
+  return hubLoadedMessages.get(messageId) || (data.messages || []).find((m) => m.id === messageId);
+}
+
+async function toggleChatReaction(messageId, kind) {
+  const me = myReactionId();
+  if (!me) {
+    alert("Sign in to react to messages.");
+    return;
+  }
+  const message = findChatMessage(messageId);
+  if (!message) return;
+  message.reactions = normalizeReactions(message.reactions);
+  const had = message.reactions[kind].includes(me);
+  const apply = (add) => {
+    const list = message.reactions[kind].filter((id) => id !== me);
+    message.reactions[kind] = add ? [...list, me] : list;
+  };
+  apply(!had);
+  renderHub();
+  if (!useFirebase) {
+    saveLocal();
+    return;
+  }
+  try {
+    await updateDoc(doc(db, "messages", messageId), {
+      [`reactions.${kind}`]: had ? arrayRemove(me) : arrayUnion(me)
+    });
+  } catch (error) {
+    console.error("Could not save the reaction", error);
+    apply(had);
+    renderHub();
+    alert(error?.code === "permission-denied"
+      ? "Reaction not saved: Firestore denied the write. Publish the current firestore.rules."
+      : `Reaction not saved: ${error.message || String(error)}`);
+  }
+}
+
+// The message the composer is replying to, or null.
+let hubReplyTo = null;
+
+function setHubReply(message) {
+  hubReplyTo = message
+    ? {
+      id: message.id,
+      name: message.name,
+      topic: message.topic || "General",
+      // Cut by characters, not code units, so an emoji is never split in half.
+      text: Array.from((message.text || (message.thumb ? "📷 Picture" : "")).replace(/\s+/g, " "))
+        .slice(0, CHAT_REPLY_QUOTE_CHARS).join("")
+    }
+    : null;
+  const bar = document.getElementById("hubReplyBar");
+  bar.hidden = !hubReplyTo;
+  document.getElementById("hubReplyName").textContent = hubReplyTo ? hubReplyTo.name : "";
+  document.getElementById("hubReplyText").textContent = hubReplyTo ? hubReplyTo.text : "";
+}
+
+function jumpToChatMessage(messageId) {
+  const el = [...document.querySelectorAll("#hubFeed [data-message-id]")]
+    .find((node) => node.dataset.messageId === messageId);
+  if (!el) {
+    alert("That message is older than what's loaded. Scroll down to load older messages.");
+    return;
+  }
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.remove("hub-message-flash");
+  void el.offsetWidth;
+  el.classList.add("hub-message-flash");
 }
 
 function maybeLoadOlderHubMessages() {
@@ -5142,9 +5265,13 @@ document.getElementById("hubForm").addEventListener("submit", async (e) => {
   submitButton.disabled = true;
   status.textContent = "Posting…";
   try {
-    await postMessage(name, text, topic, hubPendingPicture);
+    const replyTo = hubReplyTo && hubReplyTo.topic === topic
+      ? { id: hubReplyTo.id, name: hubReplyTo.name, text: hubReplyTo.text }
+      : null;
+    await postMessage(name, text, topic, hubPendingPicture, replyTo);
     document.getElementById("hubMessage").value = "";
     clearHubPicture();
+    setHubReply(null);
     markHubTopicRead(topic);
     renderHub();
     status.textContent = "";
@@ -5191,9 +5318,31 @@ document.getElementById("hubPictureFile").addEventListener("change", async (even
 document.getElementById("hubPictureRemove").addEventListener("click", clearHubPicture);
 
 document.getElementById("hubFeed").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-chat-image]");
-  if (button) openChatImage(button.dataset.chatImage);
+  const imageButton = event.target.closest("[data-chat-image]");
+  if (imageButton) {
+    openChatImage(imageButton.dataset.chatImage);
+    return;
+  }
+  const reactButton = event.target.closest("[data-react]");
+  if (reactButton) {
+    toggleChatReaction(reactButton.dataset.message, reactButton.dataset.react);
+    return;
+  }
+  const replyButton = event.target.closest("[data-reply]");
+  if (replyButton) {
+    const message = findChatMessage(replyButton.dataset.reply);
+    if (!message) return;
+    setHubReply(message);
+    const textarea = document.getElementById("hubMessage");
+    document.getElementById("hubForm").scrollIntoView({ behavior: "smooth", block: "center" });
+    textarea.focus({ preventScroll: true });
+    return;
+  }
+  const quote = event.target.closest("[data-jump-to]");
+  if (quote) jumpToChatMessage(quote.dataset.jumpTo);
 });
+
+document.getElementById("hubReplyCancel").addEventListener("click", () => setHubReply(null));
 
 document.getElementById("imageViewerClose").addEventListener("click", () => document.getElementById("imageViewer").close());
 document.getElementById("imageViewer").addEventListener("click", (event) => {

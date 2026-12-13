@@ -3813,3 +3813,116 @@ input[readonly] {
 #hubNameRow [hidden] {
   display: none;
 }
+
+/* Chat replies and reactions */
+.hub-reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-left: 3px solid var(--accent-2);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: 0.85rem;
+}
+
+.hub-reply-bar[hidden] {
+  display: none;
+}
+
+.hub-reply-bar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.hub-reply-bar-text strong {
+  color: var(--text);
+}
+
+.hub-reply-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  width: 100%;
+  margin-bottom: 0.45rem;
+  padding: 0.35rem 0.6rem;
+  border: none;
+  border-left: 3px solid var(--accent-2);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hub-reply-quote-name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.hub-reply-quote-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.hub-reaction,
+.hub-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 30px;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.hub-reaction:hover,
+.hub-reply-btn:hover {
+  border-color: var(--accent-2);
+  color: var(--text);
+}
+
+.hub-reaction.mine {
+  border-color: var(--accent-2);
+  background: rgba(255, 138, 61, 0.15);
+  color: var(--text);
+}
+
+.hub-reaction-count {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hub-reply-btn {
+  margin-left: auto;
+}
+
+@keyframes hub-message-flash {
+  from { box-shadow: 0 0 0 2px var(--accent-2); }
+  to { box-shadow: 0 0 0 2px transparent; }
+}
+
+.hub-message-flash {
+  animation: hub-message-flash 1.6s ease-out;
+}

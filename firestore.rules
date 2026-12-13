@@ -182,12 +182,42 @@ service cloud.firestore {
       allow read, write: if isBroskiAdmin();
     }
 
+    // A reply keeps a short copy of the message it answers.
+    function isValidReplyTo(r) {
+      return r is map
+        && r.keys().hasOnly(['id', 'name', 'text'])
+        && r.id is string && r.id.size() > 0 && r.id.size() <= 40
+        && r.name is string && r.name.size() > 0 && r.name.size() <= 40
+        && r.text is string && r.text.size() <= 120;
+    }
+
+    // Reactions: per kind, a list of account ids. A signed-in account may only add or remove its own id.
+    function reactionListOk(kind) {
+      let after = request.resource.data.reactions.get(kind, []);
+      let before = resource.data.get('reactions', {}).get(kind, []);
+      return after is list
+        && after.size() <= 500
+        && after.toSet().difference(before.toSet()).hasOnly([request.auth.uid])
+        && before.toSet().difference(after.toSet()).hasOnly([request.auth.uid]);
+    }
+
+    function isOwnReactionChange() {
+      return request.auth != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+        && request.resource.data.reactions is map
+        && request.resource.data.reactions.keys().hasOnly(['up', 'down', 'funny'])
+        && reactionListOk('up')
+        && reactionListOk('down')
+        && reactionListOk('funny');
+    }
+
     // Members post as their iRacing name, signed-out visitors as "Visitor N";
     // only the admin can post under any name or delete.
     match /messages/{doc} {
       allow read: if true;
       allow create: if true
-        && request.resource.data.keys().hasOnly(['name', 'text', 'topic', 'ts', 'thumb'])
+        && request.resource.data.keys().hasOnly(['name', 'text', 'topic', 'ts', 'thumb', 'replyTo'])
+        && (!('replyTo' in request.resource.data) || isValidReplyTo(request.resource.data.replyTo))
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 40
@@ -202,7 +232,8 @@ service cloud.firestore {
         && (isBroskiAdmin()
           || (request.auth == null && request.resource.data.name.matches('Visitor [0-9]{1,6}'))
           || (request.auth != null && request.resource.data.name == myIracingName()));
-      allow update, delete: if isBroskiAdmin();
+      allow update: if isBroskiAdmin() || isOwnReactionChange();
+      allow delete: if isBroskiAdmin();
     }
     match /protests/{doc} {
       allow read: if isBroskiAdmin();

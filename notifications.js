@@ -151,14 +151,15 @@ export function createNotifications(api) {
     if (!S.enabled || S.chat === "off") return;
     const me = api.myName();
     if (me && message.name.toLowerCase() === me.toLowerCase()) return;
-    const mentionedByName = mentionsName(message.text, me);
+    const mentionedByName = mentionsName(message.text, me)
+      || Boolean(me && message.replyTo?.name?.toLowerCase() === me.toLowerCase());
     const mentionedAsAdmin = !mentionedByName && api.isAdmin() && mentionsAdmins(message.text);
     const mentioned = mentionedByName || mentionedAsAdmin;
     if (S.chat === "mentions" && !mentioned) return;
     // Already looking at this topic: no need to announce it.
     if (document.visibilityState === "visible" && api.isViewingChatTopic(message.topic)) return;
     const title = mentionedByName
-      ? `${message.name} mentioned you in ${message.topic}`
+      ? `${message.name} ${message.replyTo?.name?.toLowerCase() === me.toLowerCase() ? "replied to you" : "mentioned you"} in ${message.topic}`
       : mentionedAsAdmin
         ? `${message.name} tagged admins in ${message.topic}`
         : `${message.name} in ${message.topic}`;

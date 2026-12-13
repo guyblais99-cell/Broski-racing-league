@@ -400,6 +400,10 @@
               <input type="text" id="hubName" maxlength="40" placeholder="Your name" required />
               <p id="hubNameHint" class="muted small hub-name-hint"></p>
             </div>
+            <div class="hub-reply-bar" id="hubReplyBar" hidden>
+              <span class="hub-reply-bar-text">Replying to <strong id="hubReplyName"></strong>: <span id="hubReplyText"></span></span>
+              <button type="button" class="btn small ghost" id="hubReplyCancel" aria-label="Cancel reply">✕</button>
+            </div>
             <div class="form-row">
               <label for="hubMessage">Message</label>
               <textarea id="hubMessage" rows="3" maxlength="500" placeholder="Race notes, questions, banter… Type @ to tag a driver."></textarea>
