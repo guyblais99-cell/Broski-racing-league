@@ -1509,7 +1509,7 @@ textarea {
 }
 
 .hub-message .meta strong {
-  color: var(--text);
+  color: var(--accent-2);
   font-size: 0.95rem;
   font-weight: 700;
 }
@@ -3256,7 +3256,6 @@ input[readonly] {
 }
 
 .next-race-info .next-race-car {
-  color: var(--text);
   margin-top: 0.2rem;
 }
 
