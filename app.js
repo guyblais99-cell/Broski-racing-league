@@ -1753,6 +1753,20 @@ async function addDailyPost(post) {
   }
 }
 
+async function updateDailyPost(postId, changes) {
+  const post = data.dailyPosts.find((item) => item.id === postId);
+  if (!post) throw new Error("It no longer exists.");
+  const updated = { ...post, ...changes, updatedAt: Date.now() };
+  if (useFirebase) {
+    await setDoc(doc(db, "dailyMessages", postId), updated);
+  } else {
+    Object.assign(post, updated);
+    saveLocal();
+    renderDailyMessage();
+    renderAdminDailyPosts();
+  }
+}
+
 async function deleteDailyPost(postId) {
   if (useFirebase) {
     await deleteDoc(doc(db, "dailyMessages", postId));
@@ -3133,9 +3147,11 @@ function dailyItemHtml(item, heading) {
     return `<div class="daily-message-heading">${heading}</div>
       <p class="daily-message-text">${escapeHtml(item.text)}</p>`;
   }
-  const votes = (data.dailyVotes || []).filter((vote) => vote.pollId === item.id);
+  // Votes for an option an admin later removed no longer count.
+  const pollVotes = (data.dailyVotes || []).filter((vote) => vote.pollId === item.id);
+  const votes = pollVotes.filter((vote) => vote.optionIndex < (item.options || []).length);
   const voterId = getVoterId();
-  const voted = votes.some((vote) => vote.voterId === voterId) ||
+  const voted = pollVotes.some((vote) => vote.voterId === voterId) ||
     localStorage.getItem(`broski_poll_voted_${item.id}`) === "1";
   const total = votes.length;
   return `<div class="daily-message-heading">${heading}</div>
@@ -3154,7 +3170,8 @@ function dailyItemHtml(item, heading) {
 function renderDailyMessage() {
   const card = document.getElementById("dailyMessageCard");
   const message = data.dailyMessage?.text ? data.dailyMessage : null;
-  const posts = (data.dailyPosts || []).filter((post) => post.text);
+  // Posts an admin removed from the home page stay in the admin list until deleted.
+  const posts = (data.dailyPosts || []).filter((post) => post.text && !post.hidden);
   if (!message && !posts.length) {
     card.classList.add("hidden");
     card.innerHTML = "";
@@ -3176,28 +3193,135 @@ function renderDailyMessage() {
   });
 }
 
+// Id of the post whose edit form is open in the admin list, so live updates don't wipe what's being typed.
+let editingDailyPostId = null;
+
+function parsePollOptions(value) {
+  return value.split("\n").map((option) => option.trim()).filter(Boolean);
+}
+
+function adminDailyPostHtml(post) {
+  const id = escapeHtml(post.id);
+  if (post.id === editingDailyPostId) {
+    return `<div class="daily-post-admin-item editing" data-daily-post="${id}">
+      <div class="form-row">
+        <label for="editDailyPostText">${post.isPoll ? "Poll question" : "Message"}</label>
+        <textarea id="editDailyPostText" rows="3" maxlength="500">${escapeHtml(post.text)}</textarea>
+      </div>
+      ${post.isPoll ? `<div class="form-row">
+        <label for="editDailyPostOptions">Poll options (one per line, up to 10)</label>
+        <textarea id="editDailyPostOptions" rows="4" maxlength="500">${escapeHtml((post.options || []).join("\n"))}</textarea>
+      </div>` : ""}
+      <div class="btn-row">
+        <button type="button" class="btn small primary" data-save-daily-post="${id}">Save</button>
+        <button type="button" class="btn small ghost" data-cancel-daily-post>Cancel</button>
+      </div>
+    </div>`;
+  }
+  const votes = post.isPoll
+    ? (data.dailyVotes || []).filter((vote) => vote.pollId === post.id && vote.optionIndex < (post.options || []).length)
+    : [];
+  const options = post.isPoll ? `<ul class="daily-post-admin-options">${(post.options || []).map((option, index) => {
+    const count = votes.filter((vote) => vote.optionIndex === index).length;
+    const percent = votes.length ? Math.round((count / votes.length) * 100) : 0;
+    return `<li><span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong></li>`;
+  }).join("")}</ul>` : "";
+  const heading = post.isPoll ? `Poll · ${votes.length} ${votes.length === 1 ? "vote" : "votes"}` : "Message";
+  return `<div class="daily-post-admin-item${post.hidden ? " is-hidden" : ""}" data-daily-post="${id}">
+    <div class="daily-message-heading">${heading}${post.hidden ? ` <span class="badge">Not on home page</span>` : ""}</div>
+    <p class="daily-message-text">${escapeHtml(post.text)}</p>
+    ${options}
+    <div class="btn-row">
+      <button type="button" class="btn small ghost" data-edit-daily-post="${id}">Edit</button>
+      <button type="button" class="btn small ghost" data-toggle-daily-post="${id}">${post.hidden ? "Show on home page" : "Remove from home page"}</button>
+      <button type="button" class="btn small danger" data-delete-daily-post="${id}">Delete</button>
+    </div>
+  </div>`;
+}
+
 function renderAdminDailyPosts() {
   const list = document.getElementById("adminDailyPostList");
   if (!list) return;
   const posts = data.dailyPosts || [];
+  if (editingDailyPostId && !posts.some((post) => post.id === editingDailyPostId)) editingDailyPostId = null;
+  // Keep an open edit form as it is while votes or other posts change underneath it.
+  if (editingDailyPostId && list.querySelector("#editDailyPostText")) return;
   if (!posts.length) {
     list.innerHTML = `<p class="muted small">Nothing added yet.</p>`;
     return;
   }
-  list.innerHTML = posts.map((post) => {
-    const votes = post.isPoll ? (data.dailyVotes || []).filter((vote) => vote.pollId === post.id).length : 0;
-    return `<div class="daily-post-admin-item">
-      <div>
-        <div class="daily-message-heading">${post.isPoll ? `Poll · ${votes} ${votes === 1 ? "vote" : "votes"}` : "Message"}</div>
-        <p class="daily-message-text">${escapeHtml(post.text)}</p>
-      </div>
-      <button type="button" class="btn small danger" data-delete-daily-post="${escapeHtml(post.id)}">Delete</button>
-    </div>`;
-  }).join("");
+  list.innerHTML = posts.map(adminDailyPostHtml).join("");
+  const requireAdmin = () => {
+    if (useFirebase && !adminUser) {
+      alert("Login required.");
+      return false;
+    }
+    return true;
+  };
+  list.querySelectorAll("[data-edit-daily-post]").forEach((button) => {
+    button.addEventListener("click", () => {
+      editingDailyPostId = button.dataset.editDailyPost;
+      renderAdminDailyPosts();
+      list.querySelector("#editDailyPostText")?.focus();
+    });
+  });
+  list.querySelectorAll("[data-cancel-daily-post]").forEach((button) => {
+    button.addEventListener("click", () => {
+      editingDailyPostId = null;
+      list.innerHTML = "";
+      renderAdminDailyPosts();
+    });
+  });
+  list.querySelectorAll("[data-save-daily-post]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (!requireAdmin()) return;
+      const postId = button.dataset.saveDailyPost;
+      const post = posts.find((item) => item.id === postId);
+      if (!post) return;
+      const text = list.querySelector("#editDailyPostText").value.trim();
+      if (!text) return alert("Enter a message.");
+      const changes = { text };
+      if (post.isPoll) {
+        const options = parsePollOptions(list.querySelector("#editDailyPostOptions").value);
+        if (options.length < 2 || options.length > 10) return alert("A poll needs between 2 and 10 options.");
+        const optionsChanged = options.join("\n") !== (post.options || []).join("\n");
+        const hasVotes = (data.dailyVotes || []).some((vote) => vote.pollId === post.id);
+        if (optionsChanged && hasVotes &&
+          !confirm("This poll already has votes. Votes stay with the option in the same position (1st, 2nd, ...), and votes for a removed option are dropped. Save anyway?")) return;
+        changes.options = options;
+      }
+      button.disabled = true;
+      try {
+        editingDailyPostId = null;
+        list.innerHTML = "";
+        await updateDailyPost(postId, changes);
+        renderAdminDailyPosts();
+      } catch (error) {
+        editingDailyPostId = postId;
+        button.disabled = false;
+        renderAdminDailyPosts();
+        alert(`Could not save it: ${error.message}`);
+      }
+    });
+  });
+  list.querySelectorAll("[data-toggle-daily-post]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      if (!requireAdmin()) return;
+      const post = posts.find((item) => item.id === button.dataset.toggleDailyPost);
+      if (!post) return;
+      button.disabled = true;
+      try {
+        await updateDailyPost(post.id, { hidden: !post.hidden });
+      } catch (error) {
+        button.disabled = false;
+        alert(`Could not update it: ${error.message}`);
+      }
+    });
+  });
   list.querySelectorAll("[data-delete-daily-post]").forEach((button) => {
     button.addEventListener("click", async () => {
-      if (useFirebase && !adminUser) return alert("Login required.");
-      if (!confirm("Delete this from the home page?")) return;
+      if (!requireAdmin()) return;
+      if (!confirm("Delete this for good? It can't be brought back.")) return;
       try {
         await deleteDailyPost(button.dataset.deleteDailyPost);
       } catch (error) {

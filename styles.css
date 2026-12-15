@@ -472,10 +472,8 @@ main {
 }
 
 .daily-post-admin-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
   padding: 0.7rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -484,6 +482,45 @@ main {
 
 .daily-post-admin-item .daily-message-text {
   overflow-wrap: anywhere;
+}
+
+.daily-post-admin-item .daily-message-text {
+  margin: 0;
+}
+
+.daily-post-admin-item.is-hidden {
+  opacity: 0.7;
+  border-style: dashed;
+}
+
+.daily-post-admin-item .form-row {
+  margin: 0;
+}
+
+.daily-post-admin-options {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.daily-post-admin-options li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.daily-post-admin-options strong {
+  white-space: nowrap;
+}
+
+.daily-post-admin-item .btn-row {
+  flex-wrap: wrap;
 }
 
 .season-picker {
