@@ -2359,9 +2359,19 @@ function renderHome() {
 }
 
 function renderSchedule() {
-  document.getElementById("scheduleHeading").textContent =
-    data.seasonLabel ? `Schedule: ${data.seasonLabel}` : "Schedule";
-  document.querySelector("#scheduleTable tbody").innerHTML = data.schedule
+  // The current season is read from the live data; past and future seasons from their stored copy.
+  const season = selectedSeasonId && selectedSeasonId !== data.activeSeasonId
+    ? getSeasonById(selectedSeasonId)
+    : data;
+  const label = season?.seasonLabel || season?.label || "";
+  document.getElementById("scheduleHeading").textContent = label ? `Schedule: ${label}` : "Schedule";
+  const rounds = season?.schedule || [];
+  if (!rounds.length) {
+    document.querySelector("#scheduleTable tbody").innerHTML =
+      `<tr><td colspan="5" class="muted">No races are scheduled for this season yet.</td></tr>`;
+    return;
+  }
+  document.querySelector("#scheduleTable tbody").innerHTML = rounds
     .slice()
     .sort((a, b) => a.round - b.round)
     .map(
@@ -2370,7 +2380,7 @@ function renderSchedule() {
       <td data-label="Track"><div class="schedule-track-details">
         <strong>${escapeHtml(s.track)}</strong><span>${escapeHtml(s.config || "")}</span>
       </div></td>
-      <td data-label="Cars">${escapeHtml(formatSeasonCars(data))}</td>
+      <td data-label="Cars">${escapeHtml(formatSeasonCars(season))}</td>
       <td data-label="Status"><span class="badge ${s.status}">${s.status}</span></td>
     </tr>`
     )
@@ -2414,8 +2424,8 @@ document.addEventListener("click", (event) => {
   }
   selectedSeasonId = season.id;
   selectedRoundId = round.id;
-  document.getElementById("standingsSeasonSelect").value = season.id;
-  document.getElementById("resultsSeasonSelect").value = season.id;
+  syncSeasonSelectors();
+  renderSchedule();
   renderResults();
 });
 
@@ -2769,11 +2779,17 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   refreshHighlightCarousels();
 }
 
+const SEASON_SELECTOR_IDS = ["scheduleSeasonSelect", "standingsSeasonSelect", "resultsSeasonSelect"];
+
+function syncSeasonSelectors() {
+  SEASON_SELECTOR_IDS.forEach((id) => {
+    const selector = document.getElementById(id);
+    if (selector) selector.value = selectedSeasonId || "";
+  });
+}
+
 function renderSeasonSelector() {
-  const selectors = [
-    document.getElementById("standingsSeasonSelect"),
-    document.getElementById("resultsSeasonSelect")
-  ].filter(Boolean);
+  const selectors = SEASON_SELECTOR_IDS.map((id) => document.getElementById(id)).filter(Boolean);
   if (!selectors.length) return;
   const seasons = (data.seasons || []).slice().sort((a, b) => {
     const timeA = a.createdAt?.toMillis?.() || Number(a.createdAt) || 0;
@@ -4008,8 +4024,8 @@ function refreshAll() {
   introVideo?.refresh();
   renderHome();
   renderPodiumAndHomeStandings();
-  renderSchedule();
   renderSeasonSelector();
+  renderSchedule();
   renderStandings();
   renderResults();
   renderDrivers();
@@ -4019,13 +4035,14 @@ function refreshAll() {
 const handleSeasonSelection = (event) => {
   selectedSeasonId = event.target.value;
   selectedRoundId = null;
-  document.getElementById("standingsSeasonSelect").value = selectedSeasonId;
-  document.getElementById("resultsSeasonSelect").value = selectedSeasonId;
+  syncSeasonSelectors();
+  renderSchedule();
   renderStandings();
   renderResults();
 };
-document.getElementById("standingsSeasonSelect").addEventListener("change", handleSeasonSelection);
-document.getElementById("resultsSeasonSelect").addEventListener("change", handleSeasonSelection);
+SEASON_SELECTOR_IDS.forEach((id) =>
+  document.getElementById(id).addEventListener("change", handleSeasonSelection)
+);
 
 document.querySelectorAll(".admin-tab").forEach((tab) => {
   tab.addEventListener("click", () => showAdminTab(tab.dataset.adminTab));
