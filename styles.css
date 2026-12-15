@@ -1501,10 +1501,17 @@ textarea {
 .hub-message .meta {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 0.5rem;
   font-size: 0.78rem;
   color: var(--muted);
   margin-bottom: 0.35rem;
+}
+
+.hub-message .meta strong {
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 700;
 }
 
 .hub-message .body {
@@ -3246,6 +3253,11 @@ input[readonly] {
 .next-race-info .meta {
   color: var(--muted);
   font-size: 0.88rem;
+}
+
+.next-race-info .next-race-car {
+  color: var(--text);
+  margin-top: 0.2rem;
 }
 
 .next-race-schedule {

@@ -2298,6 +2298,7 @@ function renderHome() {
         <h3>R${upcoming.round} · ${escapeHtml(upcoming.track)}</h3>
         ${upcoming.config ? `<div class="meta">${escapeHtml(upcoming.config)}</div>` : ""}
         <div class="meta">${formatRaceDateTime(upcoming)}</div>
+        ${normalizeSeasonCars(data.cars).length ? `<div class="meta next-race-car">Car: ${escapeHtml(formatSeasonCars(data))}</div>` : ""}
         ${scheduleLink}
       </div>
       <div class="next-race-side">
