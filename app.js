@@ -1510,7 +1510,6 @@ function normalizeChatMessage(id, message) {
 // Reactions under each chat message: who reacted is kept per kind as a list of account ids.
 const CHAT_REACTIONS = [
   { key: "up", emoji: "👍", label: "Thumbs up" },
-  { key: "down", emoji: "👎", label: "Thumbs down" },
   { key: "funny", emoji: "😂", label: "Funny" }
 ];
 
