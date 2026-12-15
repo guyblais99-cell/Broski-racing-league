@@ -447,8 +447,15 @@ main {
   border-color: var(--accent-2);
 }
 
-.daily-poll-option:disabled {
+.daily-poll-option.chosen {
+  border-color: var(--accent-2);
+  background: rgba(255, 138, 61, 0.12);
   cursor: default;
+}
+
+.daily-poll-option.chosen span::after {
+  content: " ✓";
+  color: var(--accent-2);
 }
 
 .daily-poll-option strong {

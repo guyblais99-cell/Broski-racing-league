@@ -1783,16 +1783,19 @@ async function castDailyPollVote(pollId, optionIndex) {
   const poll = dailyPolls().find((item) => item.id === pollId);
   if (!poll?.isPoll || !Number.isInteger(optionIndex) || !poll.options?.[optionIndex]) return;
   const voterId = getVoterId();
-  if (data.dailyVotes.some((vote) => vote.pollId === poll.id && vote.voterId === voterId)) return;
+  // Picking the option you already voted for does nothing; picking another one changes your vote.
+  if (myPollChoice(poll) === optionIndex) return;
   const vote = { pollId: poll.id, optionIndex, voterId, ts: Date.now() };
   if (useFirebase) {
+    // One vote doc per member and poll, so writing it again replaces the old choice.
     await setDoc(doc(db, "dailyPollVotes", `${poll.id}_${voterId}`), vote);
     await loadDailyVotes(poll.id);
   } else {
+    data.dailyVotes = data.dailyVotes.filter((v) => !(v.pollId === poll.id && v.voterId === voterId));
     data.dailyVotes.push(vote);
     saveLocal();
   }
-  localStorage.setItem(`broski_poll_voted_${poll.id}`, "1");
+  localStorage.setItem(`broski_poll_voted_${poll.id}`, String(optionIndex));
   renderDailyMessage();
   renderAdminDailyPosts();
 }
@@ -3150,20 +3153,32 @@ function dailyItemHtml(item, heading) {
   // Votes for an option an admin later removed no longer count.
   const pollVotes = (data.dailyVotes || []).filter((vote) => vote.pollId === item.id);
   const votes = pollVotes.filter((vote) => vote.optionIndex < (item.options || []).length);
-  const voterId = getVoterId();
-  const voted = pollVotes.some((vote) => vote.voterId === voterId) ||
-    localStorage.getItem(`broski_poll_voted_${item.id}`) === "1";
+  const choice = myPollChoice(item);
+  const voted = choice !== null || localStorage.getItem(`broski_poll_voted_${item.id}`) !== null;
   const total = votes.length;
   return `<div class="daily-message-heading">${heading}</div>
     <p class="daily-message-text">${escapeHtml(item.text)}</p>
     <div class="daily-poll-options">${(item.options || []).map((option, index) => {
       const count = votes.filter((vote) => vote.optionIndex === index).length;
       const percent = total ? Math.round((count / total) * 100) : 0;
-      return `<button type="button" class="daily-poll-option" data-poll-id="${escapeHtml(item.id)}" data-option-index="${index}" ${voted ? "disabled" : ""}>
+      const chosen = index === choice;
+      return `<button type="button" class="daily-poll-option${chosen ? " chosen" : ""}" data-poll-id="${escapeHtml(item.id)}" data-option-index="${index}" aria-pressed="${chosen}">
         <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
       </button>`;
     }).join("")}</div>
-    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting!" : ""}</p>`;
+    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting! Tap another option to change your vote." : ""}</p>`;
+}
+
+// The option index this member voted for in a poll, or null. Falls back to the choice saved on this
+// device while the votes are still loading (older saves only stored "1", which says nothing about the option).
+function myPollChoice(poll) {
+  const voterId = getVoterId();
+  const mine = (data.dailyVotes || []).find((vote) => vote.pollId === poll.id && vote.voterId === voterId);
+  const optionCount = (poll.options || []).length;
+  if (mine) return mine.optionIndex < optionCount ? mine.optionIndex : null;
+  const saved = localStorage.getItem(`broski_poll_voted_${poll.id}`);
+  const index = saved === null || saved === "1" ? NaN : Number(saved);
+  return Number.isInteger(index) && index < optionCount ? index : null;
 }
 
 // The daily message first, then the extra messages and polls in the order they were added.
