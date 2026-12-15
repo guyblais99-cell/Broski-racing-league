@@ -2430,6 +2430,18 @@ document.addEventListener("click", (event) => {
   renderResults();
 });
 
+// "View Schedule" on the home page always opens the current season, whatever was picked before.
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element) || !event.target.closest(".next-race-schedule")) return;
+  if (!data.activeSeasonId || selectedSeasonId === data.activeSeasonId) return;
+  selectedSeasonId = data.activeSeasonId;
+  selectedRoundId = null;
+  syncSeasonSelectors();
+  renderSchedule();
+  renderStandings();
+  renderResults();
+});
+
 function formatLapTime(value) {
   const lapTime = Number(value);
   if (!Number.isFinite(lapTime) || lapTime <= 0) return "–";
