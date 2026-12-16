@@ -4305,7 +4305,30 @@ input[readonly] {
   overflow-wrap: anywhere;
 }
 
-.driver-tagline-toggle {
+.driver-about {
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.84rem;
+}
+
+.driver-about-label {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.driver-about p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.driver-about-full {
+  white-space: pre-line;
+}
+
+.driver-about-toggle {
   display: inline;
   margin-left: 0.25rem;
   padding: 0;
@@ -4313,11 +4336,10 @@ input[readonly] {
   background: none;
   color: var(--accent-2);
   font: inherit;
-  font-style: normal;
   font-weight: 600;
   cursor: pointer;
 }
 
-.driver-tagline-toggle:hover {
+.driver-about-toggle:hover {
   text-decoration: underline;
 }

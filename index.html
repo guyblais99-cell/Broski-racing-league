@@ -526,9 +526,13 @@
               <datalist id="hubTrackOptions"></datalist>
             </div>
             <div class="form-row driver-hub-wide">
-              <label for="hubTagline">Tagline / about you</label>
-              <textarea id="hubTagline" rows="3" maxlength="300" placeholder="A bit about you, e.g. &quot;Late braker, early apologizer. Racing since the rFactor days.&quot;"></textarea>
-              <p class="muted small driver-hub-count" id="hubTaglineCount" aria-live="polite"></p>
+              <label for="hubTagline">Tagline</label>
+              <input type="text" id="hubTagline" maxlength="80" placeholder="A line about you, e.g. &quot;Late braker, early apologizer&quot;" />
+            </div>
+            <div class="form-row driver-hub-wide">
+              <label for="hubAbout">About you</label>
+              <textarea id="hubAbout" rows="4" maxlength="500" placeholder="How you got into sim racing, what you drive, what you're chasing this season…"></textarea>
+              <p class="muted small driver-hub-count" id="hubAboutCount" aria-live="polite"></p>
             </div>
           </div>
           <div class="btn-row">
