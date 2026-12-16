@@ -308,6 +308,25 @@
       </div>
     </dialog>
 
+    <dialog id="rivalDialog" class="app-dialog rival-dialog" aria-labelledby="rivalTitle">
+      <div class="dialog-header">
+        <h2 id="rivalTitle"></h2>
+        <button type="button" class="btn small ghost" id="rivalClose" aria-label="Close">Close</button>
+      </div>
+      <p class="muted small rival-reason" id="rivalReason"></p>
+      <div class="rival-controls">
+        <div class="rival-scope" role="group" aria-label="Stats from">
+          <button type="button" data-rival-scope="season">This season</button>
+          <button type="button" data-rival-scope="all">All time</button>
+        </div>
+        <label class="rival-compare">
+          <span>Compare with</span>
+          <select id="rivalCompare"></select>
+        </label>
+      </div>
+      <div id="rivalBody"></div>
+    </dialog>
+
     <dialog id="protestDialog" class="app-dialog">
       <div class="dialog-header">
         <div>
@@ -533,6 +552,10 @@
               <label for="hubTrack">Favourite track</label>
               <input type="text" id="hubTrack" maxlength="60" list="hubTrackOptions" placeholder="Start typing a track" autocomplete="off" />
               <datalist id="hubTrackOptions"></datalist>
+            </div>
+            <div class="form-row driver-hub-wide">
+              <label for="hubRival">Your rival</label>
+              <select id="hubRival"></select>
             </div>
             <div class="form-row driver-hub-wide">
               <label for="hubTagline">Tagline</label>

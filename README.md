@@ -122,6 +122,7 @@ The cached app shell can open without a connection; Firebase data still requires
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls, plus extra messages and polls listed under it
 - Drivers — roster from results; members add a Driver Hub profile (car number, rig, experience, favourite track and more) under Settings, shown on their card beside the iRating and stats from uploaded results
+- Rivalries — each driver card shows a rival: one the member picked in the Driver Hub, or automatically the active driver they finish closest to (last season's rival or the closest in points early on); tapping it opens a side-by-side comparison for this season or all time
 - Next race RSVP — members pick I'll be there / Maybe / Won't make it on the home page, see the totals and who answered, and can change their choice
 - Group Chat — separate topic boards, full-page message history with older messages loaded as you scroll, and Admin tools to filter and delete messages; the mobile composer collapses by default
 - Standings — public protest form with an optional replay timestamp; submissions are available to admins in the Community section

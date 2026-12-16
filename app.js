@@ -1843,6 +1843,7 @@ function renderDriverHub() {
   const { tagline, about } = splitTaglineAndAbout(profile);
   document.getElementById("hubTagline").value = tagline;
   document.getElementById("hubAbout").value = about;
+  fillRivalSelect(profile.rival);
   updateAboutCount();
   form.querySelectorAll("[data-hub-field]").forEach((select) => {
     const value = profile[select.dataset.hubField] || "";
@@ -1876,6 +1877,9 @@ async function saveDriverHub(event) {
     const field = select.dataset.hubField;
     profile[field] = DRIVER_HUB_OPTIONS[field].includes(select.value) ? select.value : "";
   });
+  // Only stored when picked, so leaving it on Automatic writes no rival field.
+  const rival = cleanIracingName(document.getElementById("hubRival").value).slice(0, 40);
+  if (rival && !sameDriver(rival, memberProfile.iracingName)) profile.rival = rival;
   const button = document.getElementById("driverHubSave");
   button.disabled = true;
   status.textContent = "Saving…";
@@ -1891,6 +1895,18 @@ async function saveDriverHub(event) {
   } finally {
     button.disabled = false;
   }
+}
+
+function fillRivalSelect(current = "") {
+  const select = document.getElementById("hubRival");
+  if (!select) return;
+  const me = memberProfile?.iracingName;
+  const names = allDriverNames().filter((name) => !sameDriver(name, me));
+  const picked = cleanIracingName(current);
+  if (picked && !names.some((name) => sameDriver(name, picked))) names.push(picked);
+  select.innerHTML = `<option value="">Automatic</option>${names
+    .map((name) => `<option value="${escapeHtml(name)}"${sameDriver(name, picked) ? " selected" : ""}>${escapeHtml(name)}</option>`)
+    .join("")}`;
 }
 
 function updateAboutCount() {
@@ -1942,6 +1958,278 @@ document.addEventListener("click", (event) => {
   box.querySelector(".driver-about-full").hidden = !open;
   toggle.setAttribute("aria-expanded", String(open));
   toggle.textContent = open ? "Show less" : "Read more";
+});
+
+// ---------- Rivalries ----------
+// Automatic rival: among drivers still racing (raced in one of the last 2 rounds), the one this
+// driver finished closest to across at least 2 shared races this season. Early in a season it
+// falls back to last season's rival (if they're racing this season), then the closest in points.
+// Members can also pick a rival in the Driver Hub; that's stored as profile.rival (an iRacing name).
+const RIVAL_MIN_SHARED_RACES = 2;
+let rivalStandingsCache = new WeakMap();
+let rivalView = null;
+
+function sameDriver(a, b) {
+  return !!a && !!b && normalizeDriverName(a) === normalizeDriverName(b);
+}
+
+function rivalStandings(season) {
+  if (!rivalStandingsCache.has(season)) rivalStandingsCache.set(season, computeStandings(season));
+  return rivalStandingsCache.get(season);
+}
+
+// The current season is the live data; earlier seasons come newest first.
+function pastSeasons() {
+  return (data.seasons || [])
+    .filter((season) => season.id !== data.activeSeasonId)
+    .sort((a, b) => String(b.firstRaceDate || "").localeCompare(String(a.firstRaceDate || "")));
+}
+
+// Each round that has results, in round order, as its rows.
+function seasonRaces(season) {
+  return (season.schedule || [])
+    .slice()
+    .sort((a, b) => Number(a.round) - Number(b.round))
+    .map((round) => season.results?.[round.id])
+    .filter((rows) => Array.isArray(rows) && rows.length);
+}
+
+function finishOf(rows, name) {
+  const row = rows.find((r) => sameDriver(r.name, name));
+  const position = Number(row?.position);
+  return row && Number.isFinite(position) && position > 0 ? { row, position } : null;
+}
+
+// Drivers who raced in one of the season's last 2 rounds, or null when fewer than 2 rounds have run.
+function activeDriverKeys(season) {
+  const races = seasonRaces(season);
+  if (races.length < 2) return null;
+  return new Set(races.slice(-2).flat().map((r) => normalizeDriverName(r.name)));
+}
+
+function isDriverActive(name, season = data) {
+  const active = activeDriverKeys(season);
+  return !active || active.has(normalizeDriverName(name));
+}
+
+function headToHead(a, b, seasons) {
+  const h2h = { shared: 0, aAhead: 0, bAhead: 0, gapSum: 0, aBestLap: null, bBestLap: null };
+  seasons.forEach((season) => seasonRaces(season).forEach((rows) => {
+    const fa = finishOf(rows, a);
+    const fb = finishOf(rows, b);
+    if (!fa || !fb) return;
+    h2h.shared += 1;
+    if (fa.position < fb.position) h2h.aAhead += 1;
+    else if (fb.position < fa.position) h2h.bAhead += 1;
+    h2h.gapSum += Math.abs(fa.position - fb.position);
+    const lapA = Number(fa.row.bestLapTime);
+    const lapB = Number(fb.row.bestLapTime);
+    if (lapA > 0 && (h2h.aBestLap == null || lapA < h2h.aBestLap)) h2h.aBestLap = lapA;
+    if (lapB > 0 && (h2h.bBestLap == null || lapB < h2h.bBestLap)) h2h.bBestLap = lapB;
+  }));
+  return h2h;
+}
+
+// The driver this one finished closest to over at least 2 shared races in a season.
+function closestRacer(name, season, onlyActive) {
+  const active = onlyActive ? activeDriverKeys(season) : null;
+  const others = new Map();
+  seasonRaces(season).forEach((rows) => {
+    const mine = finishOf(rows, name);
+    if (!mine) return;
+    rows.forEach((row) => {
+      if (sameDriver(row.name, name)) return;
+      const theirs = finishOf(rows, row.name);
+      if (!theirs) return;
+      const key = normalizeDriverName(row.name);
+      const entry = others.get(key) || { name: row.name, shared: 0, gapSum: 0 };
+      entry.shared += 1;
+      entry.gapSum += Math.abs(mine.position - theirs.position);
+      others.set(key, entry);
+    });
+  });
+  const standings = rivalStandings(season);
+  const pointsOf = (n) => standings.find((d) => sameDriver(d.name, n))?.points ?? 0;
+  const myPoints = pointsOf(name);
+  return [...others.entries()]
+    .filter(([key, entry]) => entry.shared >= RIVAL_MIN_SHARED_RACES && (!active || active.has(key)))
+    .map(([, entry]) => ({ ...entry, avgGap: entry.gapSum / entry.shared, pointsGap: Math.abs(pointsOf(entry.name) - myPoints) }))
+    .sort((x, y) => x.avgGap - y.avgGap || x.pointsGap - y.pointsGap || x.name.localeCompare(y.name))[0] || null;
+}
+
+function autoRival(name) {
+  const close = closestRacer(name, data, true);
+  if (close) {
+    return {
+      name: close.name,
+      reason: "race",
+      detail: `Finished ${close.avgGap.toFixed(1)} places apart on average over ${close.shared} races this season`
+    };
+  }
+  const standings = rivalStandings(data);
+  const racingNow = (n) => standings.some((d) => sameDriver(d.name, n));
+  const lastSeason = pastSeasons().find((season) => seasonRaces(season).length);
+  const previous = lastSeason ? closestRacer(name, lastSeason, false) : null;
+  if (previous && racingNow(previous.name)) {
+    return { name: previous.name, reason: "last", detail: "Last season's rival" };
+  }
+  const me = standings.find((d) => sameDriver(d.name, name));
+  if (!me) return null;
+  const nearest = standings
+    .filter((d) => !sameDriver(d.name, name) && isDriverActive(d.name))
+    .map((d) => ({ name: d.name, gap: Math.abs(d.points - me.points) }))
+    .sort((x, y) => x.gap - y.gap || x.name.localeCompare(y.name))[0];
+  return nearest ? { name: nearest.name, reason: "points", detail: "Closest in points this season" } : null;
+}
+
+// A picked rival wins over the automatic one.
+function rivalFor(name, profile) {
+  const picked = cleanIracingName(profile?.rival);
+  if (picked && !sameDriver(picked, name)) {
+    const inactive = !isDriverActive(picked) || (seasonRaces(data).length >= 2 && !rivalStandings(data).some((d) => sameDriver(d.name, picked)));
+    return { name: picked, reason: "picked", detail: `Picked by ${name}`, inactive };
+  }
+  return autoRival(name);
+}
+
+function isMutualRival(name, rivalName) {
+  const theirs = profileForDriver(rivalName);
+  return !!theirs?.rival && sameDriver(theirs.rival, name);
+}
+
+function renderRivalLine(name, profile) {
+  const rival = rivalFor(name, profile);
+  if (!rival) return "";
+  const h2h = headToHead(name, rival.name, [data]);
+  const record = h2h.shared ? ` · ${h2h.aAhead}–${h2h.bAhead}` : "";
+  const mutual = rival.reason === "picked" && isMutualRival(name, rival.name);
+  const tag = mutual
+    ? `<span class="rival-tag mutual">Mutual 🔥</span>`
+    : rival.reason === "picked" ? `<span class="rival-tag">picked</span>` : "";
+  return `<button type="button" class="rival-line" data-rival-a="${escapeHtml(name)}" data-rival-b="${escapeHtml(rival.name)}" title="${escapeHtml(rival.detail)}">
+      <span class="rival-line-text">⚔️ Rival: <strong>${escapeHtml(rival.name)}</strong>${record}${rival.inactive ? ` <span class="rival-inactive">(not racing lately)</span>` : ""}</span>
+      ${tag}<span class="rival-line-arrow" aria-hidden="true">›</span>
+    </button>`;
+}
+
+// Every driver name the league knows: results from all seasons plus member profiles.
+function allDriverNames() {
+  const names = new Map();
+  const add = (name) => {
+    const clean = cleanIracingName(name);
+    if (clean && !names.has(normalizeDriverName(clean))) names.set(normalizeDriverName(clean), clean);
+  };
+  [data, ...pastSeasons()].forEach((season) => seasonRaces(season).forEach((rows) => rows.forEach((r) => add(r.name))));
+  driverProfiles.forEach((p) => add(p.iracingName));
+  memberNames.forEach(add);
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
+
+function driverAggregate(name, seasons) {
+  const agg = { starts: 0, wins: 0, podiums: 0, best: null, finishSum: 0, incSum: 0, incCount: 0, gainSum: 0, gainCount: 0, points: 0 };
+  seasons.forEach((season) => {
+    agg.points += rivalStandings(season).find((d) => sameDriver(d.name, name))?.points ?? 0;
+    seasonRaces(season).forEach((rows) => {
+      const finish = finishOf(rows, name);
+      if (!finish) return;
+      agg.starts += 1;
+      agg.finishSum += finish.position;
+      if (finish.position === 1) agg.wins += 1;
+      if (finish.position <= 3) agg.podiums += 1;
+      if (agg.best == null || finish.position < agg.best) agg.best = finish.position;
+      const inc = Number(finish.row.incidents);
+      if (finish.row.incidents != null && Number.isFinite(inc)) { agg.incSum += inc; agg.incCount += 1; }
+      const gain = Number(finish.row.positionsGained);
+      if (finish.row.positionsGained != null && Number.isFinite(gain)) { agg.gainSum += gain; agg.gainCount += 1; }
+    });
+  });
+  return {
+    ...agg,
+    avgFinish: agg.starts ? agg.finishSum / agg.starts : null,
+    avgInc: agg.incCount ? agg.incSum / agg.incCount : null,
+    avgGain: agg.gainCount ? agg.gainSum / agg.gainCount : null,
+    irating: syncedDriverStats(name)?.irating ?? null
+  };
+}
+
+function openRivalry(a, b) {
+  rivalView = { a, b, scope: "season" };
+  renderRivalry();
+  const dialog = document.getElementById("rivalDialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+function renderRivalry() {
+  if (!rivalView) return;
+  rivalStandingsCache = new WeakMap();
+  const { a, b, scope } = rivalView;
+  const seasons = scope === "all" ? [data, ...pastSeasons()] : [data];
+  const h2h = b ? headToHead(a, b, seasons) : null;
+  const sa = driverAggregate(a, seasons);
+  const sb = b ? driverAggregate(b, seasons) : null;
+  document.getElementById("rivalTitle").innerHTML = `${escapeHtml(a)} <span class="muted">vs</span> ${b ? escapeHtml(b) : "…"}`;
+  document.querySelectorAll("[data-rival-scope]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.rivalScope === scope);
+    button.setAttribute("aria-pressed", String(button.dataset.rivalScope === scope));
+  });
+  const select = document.getElementById("rivalCompare");
+  select.innerHTML = allDriverNames()
+    .filter((name) => !sameDriver(name, a))
+    .map((name) => `<option value="${escapeHtml(name)}"${sameDriver(name, b) ? " selected" : ""}>${escapeHtml(name)}</option>`)
+    .join("");
+  const rival = rivalFor(a, profileForDriver(a));
+  const why = rival && sameDriver(rival.name, b)
+    ? `${rival.reason === "picked" && isMutualRival(a, b) ? "Mutual rivals 🔥 · " : ""}${rival.detail}`
+    : "";
+  document.getElementById("rivalReason").textContent = why;
+  const body = document.getElementById("rivalBody");
+  if (!b || !sb) {
+    body.innerHTML = `<p class="muted">Pick a driver to compare with.</p>`;
+    return;
+  }
+  const fmt = {
+    int: (v) => (v == null ? "–" : String(v)),
+    pos: (v) => (v == null ? "–" : `P${Number.isInteger(v) ? v : v.toFixed(1)}`),
+    dec: (v) => (v == null ? "–" : v.toFixed(1)),
+    gain: (v) => (v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(1)}`),
+    lap: (v) => (v == null ? "–" : formatLapTime(v)),
+    rating: (v) => (v == null ? "–" : v.toLocaleString())
+  };
+  const rows = [
+    ["Points", sa.points, sb.points, "high", fmt.int],
+    ["Wins", sa.wins, sb.wins, "high", fmt.int],
+    ["Podiums", sa.podiums, sb.podiums, "high", fmt.int],
+    ["Starts", sa.starts, sb.starts, "", fmt.int],
+    ["Avg finish", sa.avgFinish, sb.avgFinish, "low", fmt.pos],
+    ["Best finish", sa.best, sb.best, "low", fmt.pos],
+    ["Avg incidents", sa.avgInc, sb.avgInc, "low", fmt.dec],
+    ["Avg places gained", sa.avgGain, sb.avgGain, "high", fmt.gain],
+    ["Best lap (shared races)", h2h.aBestLap, h2h.bBestLap, "low", fmt.lap],
+    ["iRating", sa.irating, sb.irating, "high", fmt.rating]
+  ];
+  const better = (x, y, dir) => {
+    if (!dir || x == null || y == null || x === y) return [false, false];
+    return dir === "high" ? [x > y, y > x] : [x < y, y < x];
+  };
+  const scopeLabel = scope === "all" ? "all time" : "this season";
+  body.innerHTML = `<div class="rival-h2h">
+      <div class="rival-h2h-side"><span class="rival-h2h-name">${escapeHtml(a)}</span><strong class="${h2h.aAhead > h2h.bAhead ? "lead" : ""}">${h2h.aAhead}</strong></div>
+      <span class="rival-h2h-dash">–</span>
+      <div class="rival-h2h-side"><strong class="${h2h.bAhead > h2h.aAhead ? "lead" : ""}">${h2h.bAhead}</strong><span class="rival-h2h-name">${escapeHtml(b)}</span></div>
+    </div>
+    <p class="muted small rival-h2h-note">${h2h.shared ? `Head-to-head over ${h2h.shared} shared race${h2h.shared === 1 ? "" : "s"} ${scopeLabel}` : `No shared races ${scopeLabel} yet`}</p>
+    <table class="rival-table">
+      <thead><tr><th></th><th>${escapeHtml(a)}</th><th>${escapeHtml(b)}</th></tr></thead>
+      <tbody>${rows.map(([label, x, y, dir, f]) => {
+        const [bx, by] = better(x, y, dir);
+        return `<tr><th scope="row">${label}</th><td class="${bx ? "better" : ""}">${f(x)}</td><td class="${by ? "better" : ""}">${f(y)}</td></tr>`;
+      }).join("")}</tbody>
+    </table>`;
+}
+
+document.addEventListener("click", (event) => {
+  const line = event.target instanceof Element ? event.target.closest(".rival-line") : null;
+  if (line) openRivalry(line.dataset.rivalA, line.dataset.rivalB);
 });
 
 function renderDriverProfileMarkup(profile) {
@@ -3401,6 +3689,7 @@ function renderSeasonSelector() {
 }
 
 function renderDrivers() {
+  rivalStandingsCache = new WeakMap();
   const standings = computeStandings();
   const grid = document.getElementById("driversGrid");
   // Members who filled in the Driver Hub but haven't raced this season yet still get a card.
@@ -3428,6 +3717,7 @@ function renderDrivers() {
       <div class="stat-line"><span>iRating</span><span>${d.irating == null ? "–" : d.irating.toLocaleString()}</span></div>
       <div class="stat-line"><span>Best finish</span><span>${d.best}</span></div>
       ${renderDriverProfileMarkup(profile)}
+      ${renderRivalLine(d.name, profile)}
       ${renderDriverAbout(profile)}
     </div>`;
   });
@@ -3438,6 +3728,7 @@ function renderDrivers() {
       <div class="stat-line"><span>Starts</span><span>0 this season</span></div>
       <div class="stat-line"><span>iRating</span><span>${stats?.irating == null ? "–" : stats.irating.toLocaleString()}</span></div>
       ${renderDriverProfileMarkup(profile)}
+      ${renderRivalLine(profile.iracingName, profile)}
       ${renderDriverAbout(profile)}
     </div>`;
   });
@@ -6198,6 +6489,24 @@ document.getElementById("hubFeed").addEventListener("click", (event) => {
 });
 
 document.getElementById("hubReplyCancel").addEventListener("click", () => setHubReply(null));
+
+document.getElementById("rivalClose").addEventListener("click", () => document.getElementById("rivalDialog").close());
+document.getElementById("rivalDialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+  const scope = event.target instanceof Element ? event.target.closest("[data-rival-scope]") : null;
+  if (scope && rivalView) {
+    rivalView.scope = scope.dataset.rivalScope;
+    renderRivalry();
+  }
+});
+document.getElementById("rivalCompare").addEventListener("change", (event) => {
+  if (!rivalView) return;
+  rivalView.b = event.target.value;
+  renderRivalry();
+});
+document.getElementById("rivalDialog").addEventListener("close", () => {
+  rivalView = null;
+});
 
 document.getElementById("imageViewerClose").addEventListener("click", () => document.getElementById("imageViewer").close());
 document.getElementById("imageViewer").addEventListener("click", (event) => {
