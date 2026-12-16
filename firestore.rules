@@ -217,7 +217,9 @@ service cloud.firestore {
     match /messages/{doc} {
       allow read: if true;
       allow create: if true
-        && request.resource.data.keys().hasOnly(['name', 'text', 'topic', 'ts', 'thumb', 'replyTo'])
+        && request.resource.data.keys().hasOnly(['name', 'text', 'topic', 'ts', 'thumb', 'replyTo', 'admin'])
+        // The Admin tag in chat: only admins may mark their own messages.
+        && (!('admin' in request.resource.data) || (request.resource.data.admin == true && isBroskiAdmin()))
         && (!('replyTo' in request.resource.data) || isValidReplyTo(request.resource.data.replyTo))
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0

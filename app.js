@@ -1502,6 +1502,7 @@ function normalizeChatMessage(id, message) {
     // Only local (no-Firebase) mode keeps the full picture on the message itself.
     image: isJpegDataUrl(message.image) ? message.image : "",
     replyTo: normalizeReplyTo(message.replyTo),
+    admin: message.admin === true,
     reactions: normalizeReactions(message.reactions),
     ts: message.ts?.toMillis?.() || message.ts || Date.now()
   };
@@ -1801,6 +1802,8 @@ async function castDailyPollVote(pollId, optionIndex) {
 
 async function postMessage(name, text, topic, picture = null, replyTo = null) {
   const reply = replyTo ? { replyTo } : {};
+  // Admins' messages carry the Admin tag (the rules only allow it for admins).
+  if (hasAdminAccess()) reply.admin = true;
   if (useFirebase) {
     if (picture) {
       // One batch so the message never shows up without its full-size picture.
@@ -2891,7 +2894,7 @@ function renderHub() {
     ? visibleMessages
     .map(
       (m) => `<div class="hub-message${mentionsMe(m.text) || isReplyToMe(m) ? " hub-message-mentioned" : ""}" data-message-id="${escapeHtml(m.id)}">
-      <div class="meta"><strong>${escapeHtml(m.name)}</strong><span>${new Date(m.ts).toLocaleString()}</span></div>
+      <div class="meta"><span class="hub-message-author"><strong>${escapeHtml(m.name)}</strong>${m.admin ? '<span class="chat-admin-tag">Admin</span>' : ""}</span><span>${new Date(m.ts).toLocaleString()}</span></div>
       ${m.replyTo ? `<button type="button" class="hub-reply-quote" data-jump-to="${escapeHtml(m.replyTo.id)}" aria-label="Show the message from ${escapeHtml(m.replyTo.name)} this replies to"><span class="hub-reply-quote-name">↩ ${escapeHtml(m.replyTo.name)}</span><span class="hub-reply-quote-text">${escapeHtml(m.replyTo.text)}</span></button>` : ""}
       ${m.text ? `<div class="body">${renderMessageBody(m.text)}</div>` : ""}
       ${m.thumb ? `<button type="button" class="hub-message-image" data-chat-image="${escapeHtml(m.id)}" aria-label="Open picture from ${escapeHtml(m.name)}"><img src="${m.thumb}" alt="" loading="lazy" /></button>` : ""}

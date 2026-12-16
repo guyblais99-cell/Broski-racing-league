@@ -1514,6 +1514,23 @@ textarea {
   font-weight: 700;
 }
 
+.hub-message-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.chat-admin-tag {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(245, 197, 66, 0.18);
+  color: #f5c542;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
 .hub-message .body {
   white-space: pre-wrap;
   word-break: break-word;
