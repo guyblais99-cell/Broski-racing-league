@@ -142,6 +142,8 @@ service cloud.firestore {
       let path = /databases/$(database)/documents/dailyMessages/$(docId);
       return exists(path)
         && get(path).data.isPoll == true
+        // Voting closes once an admin posts the results.
+        && !('results' in get(path).data)
         && get(path).data.id == vote.pollId
         && vote.optionIndex < get(path).data.options.size();
     }

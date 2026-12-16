@@ -1632,6 +1632,7 @@ function listenDailyMessage() {
         setPollVotes(pollId, votesSnap.docs.map((d) => d.data()));
         renderDailyMessage();
         renderAdminDailyPosts();
+        renderAdminDailyPollResults();
       }, (error) => {
         console.error("Daily poll listener failed", error);
         setStatusBanner("Daily poll could not be refreshed.");
@@ -1639,6 +1640,7 @@ function listenDailyMessage() {
     });
     renderDailyMessage();
     renderAdminDailyPosts();
+    renderAdminDailyPollResults();
   }, (error) => {
     console.error("Daily message listener failed", error);
     setStatusBanner("Daily message could not be refreshed.");
@@ -1767,6 +1769,58 @@ async function updateDailyPost(postId, changes) {
   }
 }
 
+// Final counts for a poll: the frozen ones once results are posted, otherwise the live votes.
+function pollTally(poll) {
+  const options = poll.options || [];
+  if (poll.results) {
+    const counts = options.map((_, index) => Number(poll.results.counts?.[index]) || 0);
+    return { counts, total: counts.reduce((sum, count) => sum + count, 0) };
+  }
+  const votes = (data.dailyVotes || []).filter((vote) => vote.pollId === poll.id && vote.optionIndex < options.length);
+  const counts = options.map((_, index) => votes.filter((vote) => vote.optionIndex === index).length);
+  return { counts, total: votes.length };
+}
+
+// One line saying how a poll ended, e.g. "Monza won with 60% (6 of 10 votes)."
+function pollResultSummary(poll, { counts, total }) {
+  if (!total) return "No votes were cast.";
+  const top = Math.max(...counts);
+  const winners = (poll.options || []).filter((_, index) => counts[index] === top);
+  const votesText = `${total} ${total === 1 ? "vote" : "votes"}`;
+  const percent = Math.round((top / total) * 100);
+  if (winners.length > 1) {
+    return `It's a tie between ${winners.join(" and ")} at ${percent}% each (${votesText} in total).`;
+  }
+  return `${winners[0]} won with ${percent}% (${top} of ${votesText}).`;
+}
+
+// Freezes the current counts on the poll and shows them on the home page; null reopens voting.
+async function setPollResults(pollId, results) {
+  const isCurrent = data.dailyMessage?.id === pollId;
+  const poll = isCurrent ? data.dailyMessage : data.dailyPosts.find((item) => item.id === pollId);
+  if (!poll?.isPoll) throw new Error("That poll no longer exists.");
+  const { results: _old, ...rest } = poll;
+  const updated = { ...rest, ...(results ? { results } : {}), updatedAt: Date.now() };
+  if (useFirebase) {
+    await setDoc(doc(db, "dailyMessages", isCurrent ? "current" : pollId), updated);
+  } else {
+    if (isCurrent) data.dailyMessage = updated;
+    else data.dailyPosts = data.dailyPosts.map((item) => (item.id === pollId ? updated : item));
+    saveLocal();
+    renderDailyMessage();
+    renderAdminDailyPosts();
+    renderAdminDailyPollResults();
+  }
+}
+
+async function confirmAndPostPollResults(poll) {
+  const tally = pollTally(poll);
+  const lines = (poll.options || []).map((option, index) => `• ${option}: ${tally.counts[index]}`);
+  const summary = pollResultSummary(poll, tally);
+  if (!confirm(`Post the results of "${poll.text}" on the home page and close voting?\n\n${lines.join("\n")}\n\n${summary}`)) return;
+  await setPollResults(poll.id, { counts: tally.counts, postedAt: Date.now() });
+}
+
 async function deleteDailyPost(postId) {
   if (useFirebase) {
     await deleteDoc(doc(db, "dailyMessages", postId));
@@ -1781,7 +1835,7 @@ async function deleteDailyPost(postId) {
 
 async function castDailyPollVote(pollId, optionIndex) {
   const poll = dailyPolls().find((item) => item.id === pollId);
-  if (!poll?.isPoll || !Number.isInteger(optionIndex) || !poll.options?.[optionIndex]) return;
+  if (!poll?.isPoll || poll.results || !Number.isInteger(optionIndex) || !poll.options?.[optionIndex]) return;
   const voterId = getVoterId();
   // Picking the option you already voted for does nothing; picking another one changes your vote.
   if (myPollChoice(poll) === optionIndex) return;
@@ -3181,6 +3235,7 @@ function dailyItemHtml(item, heading) {
     return `<div class="daily-message-heading">${heading}</div>
       <p class="daily-message-text">${escapeHtml(item.text)}</p>`;
   }
+  if (item.results) return pollResultsHtml(item);
   // Votes for an option an admin later removed no longer count.
   const pollVotes = (data.dailyVotes || []).filter((vote) => vote.pollId === item.id);
   const votes = pollVotes.filter((vote) => vote.optionIndex < (item.options || []).length);
@@ -3198,6 +3253,23 @@ function dailyItemHtml(item, heading) {
       </button>`;
     }).join("")}</div>
     <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting! Tap another option to change your vote." : ""}</p>`;
+}
+
+function pollResultsHtml(poll) {
+  const tally = pollTally(poll);
+  const top = Math.max(0, ...tally.counts);
+  return `<div class="daily-message-heading">Poll results</div>
+    <p class="daily-message-text">${escapeHtml(poll.text)}</p>
+    <p class="daily-poll-summary">${escapeHtml(pollResultSummary(poll, tally))}</p>
+    <div class="daily-poll-options">${(poll.options || []).map((option, index) => {
+      const count = tally.counts[index];
+      const percent = tally.total ? Math.round((count / tally.total) * 100) : 0;
+      const winner = tally.total && count === top;
+      return `<div class="daily-poll-result${winner ? " winner" : ""}" style="--percent: ${percent}%">
+        <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
+      </div>`;
+    }).join("")}</div>
+    <p class="muted small daily-poll-total">Voting closed · ${tally.total} ${tally.total === 1 ? "vote" : "votes"}</p>`;
 }
 
 // The option index this member voted for in a poll, or null. Falls back to the choice saved on this
@@ -3264,20 +3336,22 @@ function adminDailyPostHtml(post) {
       </div>
     </div>`;
   }
-  const votes = post.isPoll
-    ? (data.dailyVotes || []).filter((vote) => vote.pollId === post.id && vote.optionIndex < (post.options || []).length)
-    : [];
+  const tally = post.isPoll ? pollTally(post) : { counts: [], total: 0 };
   const options = post.isPoll ? `<ul class="daily-post-admin-options">${(post.options || []).map((option, index) => {
-    const count = votes.filter((vote) => vote.optionIndex === index).length;
-    const percent = votes.length ? Math.round((count / votes.length) * 100) : 0;
+    const count = tally.counts[index];
+    const percent = tally.total ? Math.round((count / tally.total) * 100) : 0;
     return `<li><span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong></li>`;
   }).join("")}</ul>` : "";
-  const heading = post.isPoll ? `Poll · ${votes.length} ${votes.length === 1 ? "vote" : "votes"}` : "Message";
+  const heading = post.isPoll ? `Poll · ${tally.total} ${tally.total === 1 ? "vote" : "votes"}` : "Message";
+  const resultsButton = post.isPoll
+    ? `<button type="button" class="btn small ${post.results ? "ghost" : "primary"}" data-poll-results="${id}">${post.results ? "Reopen voting" : "Post results"}</button>`
+    : "";
   return `<div class="daily-post-admin-item${post.hidden ? " is-hidden" : ""}" data-daily-post="${id}">
-    <div class="daily-message-heading">${heading}${post.hidden ? ` <span class="badge">Not on home page</span>` : ""}</div>
+    <div class="daily-message-heading">${heading}${post.results ? ` <span class="badge">Results posted</span>` : ""}${post.hidden ? ` <span class="badge">Not on home page</span>` : ""}</div>
     <p class="daily-message-text">${escapeHtml(post.text)}</p>
     ${options}
     <div class="btn-row">
+      ${resultsButton}
       <button type="button" class="btn small ghost" data-edit-daily-post="${id}">Edit</button>
       <button type="button" class="btn small ghost" data-toggle-daily-post="${id}">${post.hidden ? "Show on home page" : "Remove from home page"}</button>
       <button type="button" class="btn small danger" data-delete-daily-post="${id}">Delete</button>
@@ -3350,6 +3424,13 @@ function renderAdminDailyPosts() {
       }
     });
   });
+  list.querySelectorAll("[data-poll-results]").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (!requireAdmin()) return;
+      const post = posts.find((item) => item.id === button.dataset.pollResults);
+      if (post) handlePollResultsButton(post, button);
+    });
+  });
   list.querySelectorAll("[data-toggle-daily-post]").forEach((button) => {
     button.addEventListener("click", async () => {
       if (!requireAdmin()) return;
@@ -3375,6 +3456,28 @@ function renderAdminDailyPosts() {
       }
     });
   });
+}
+
+async function handlePollResultsButton(poll, button) {
+  if (poll.results && !confirm(`Take the results of "${poll.text}" off the home page and reopen voting?`)) return;
+  button.disabled = true;
+  try {
+    if (poll.results) await setPollResults(poll.id, null);
+    else await confirmAndPostPollResults(poll);
+  } catch (error) {
+    alert(`Could not update the poll: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// The Post results button for the daily poll, shown only while the daily message is a poll.
+function renderAdminDailyPollResults() {
+  const button = document.getElementById("dailyPollResultsBtn");
+  if (!button) return;
+  const poll = data.dailyMessage?.isPoll ? data.dailyMessage : null;
+  button.classList.toggle("hidden", !poll);
+  button.textContent = poll?.results ? "Reopen daily poll voting" : "Post daily poll results";
 }
 
 function renderAdmin() {
@@ -3487,6 +3590,7 @@ function fillAdminForms() {
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !data.dailyMessage?.isPoll);
   renderAdminTopics();
   renderAdminDailyPosts();
+  renderAdminDailyPollResults();
   document.getElementById("seasonFirstRaceDate").value = season?.firstRaceDate || "";
   document.getElementById("seasonRaceTime").value = season?.raceTime || "";
   document.getElementById("seasonTimezoneHint").textContent =
@@ -5271,6 +5375,11 @@ document.getElementById("saveDailyMessageBtn").addEventListener("click", async (
   };
   await saveDailyMessage(message);
   alert("Daily message published.");
+});
+
+document.getElementById("dailyPollResultsBtn").addEventListener("click", (event) => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  if (data.dailyMessage?.isPoll) handlePollResultsButton(data.dailyMessage, event.currentTarget);
 });
 
 document.getElementById("clearDailyMessageBtn").addEventListener("click", async () => {
