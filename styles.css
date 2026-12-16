@@ -4343,9 +4343,8 @@ input[readonly] {
 /* ---------- Livery Gallery ---------- */
 .livery-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 0.75rem;
-  margin-top: 0.85rem;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.85rem;
 }
 
 .livery-gallery-item {

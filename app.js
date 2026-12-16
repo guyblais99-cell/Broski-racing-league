@@ -2862,7 +2862,7 @@ function showSection(id, addHistoryEntry = false) {
   }
   if (id === "settings") renderSettingsLink();
   if (id === "drivers" || id === "settings") loadDriverProfiles();
-  if (id === "livery") loadLiveryGallery();
+  if (id === "gallery") loadLiveryGallery();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
