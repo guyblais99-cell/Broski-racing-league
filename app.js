@@ -405,6 +405,55 @@ let notifier = null;
 let unsubResults = null;
 let memberNames = [];
 let memberNamesLoadedAt = 0;
+// Driver Hub profiles (driverProfiles/{uid}), shown on the Drivers tab.
+let driverProfiles = [];
+let driverProfilesLoadedAt = 0;
+// RSVPs for the next race (raceRsvps/{raceKey}_{uid}).
+let raceRsvps = [];
+let rsvpRaceKey = null;
+let unsubRsvps = null;
+let rsvpChanging = false;
+let rsvpSaving = false;
+
+// Answers are picked from these lists; the stats (iRating, points, wins…) come from uploaded results,
+// matched by the member's registered iRacing name, so they stay in sync without anyone typing them.
+const DRIVER_HUB_OPTIONS = {
+  experience: ["Less than 1 year", "1–2 years", "3–5 years", "6–10 years", "10+ years"],
+  discipline: ["Road", "Oval", "Dirt road", "Dirt oval", "A bit of everything"],
+  rig: ["Desk mount", "Wheel stand", "Full cockpit", "Motion rig"],
+  wheel: ["Logitech", "Thrustmaster", "Fanatec", "Moza", "Simagic", "Simucube", "Asetek", "Cammus", "Other"],
+  style: ["Clean and consistent", "Hard but fair", "Strategist", "Qualifying specialist", "Late braker", "Here for the fun"],
+  series: ["Formula 1", "NASCAR", "IndyCar", "WEC", "IMSA", "GT World Challenge", "Supercars", "WRC", "Other"]
+};
+// Favourite track is typed, with suggestions: the included tracks plus popular paid ones.
+const DRIVER_HUB_TRACK_SUGGESTIONS = [...new Set([
+  ...IRACING_TRACKS.map((track) => track.name),
+  "Spa-Francorchamps", "Road America", "Watkins Glen International", "Suzuka International Racing Course",
+  "Nürburgring Grand-Prix-Strecke", "Nürburgring Nordschleife", "Autodromo Nazionale Monza", "Silverstone Circuit",
+  "Mount Panorama Circuit", "WeatherTech Raceway Laguna Seca", "Sebring International Raceway", "Daytona International Speedway",
+  "Michelin Raceway Road Atlanta", "Autódromo José Carlos Pace (Interlagos)", "Autodromo Internazionale Enzo e Dino Ferrari (Imola)",
+  "Brands Hatch Circuit", "Circuit des 24 Heures du Mans", "Circuit de Barcelona-Catalunya", "Red Bull Ring",
+  "Circuit Zandvoort", "Mid-Ohio Sports Car Course", "Circuit of the Americas", "Canadian Tire Motorsport Park",
+  "Circuit Gilles Villeneuve", "Talladega Superspeedway", "Bristol Motor Speedway", "Indianapolis Motor Speedway",
+  "Long Beach Street Circuit", "Hockenheimring Baden-Württemberg"
+])].sort((a, b) => a.localeCompare(b));
+const DRIVER_HUB_LABELS = {
+  hometown: "Hometown",
+  experience: "Experience",
+  discipline: "Discipline",
+  rig: "Rig",
+  wheel: "Wheel base",
+  style: "Style",
+  series: "Fav series",
+  track: "Fav track"
+};
+const DRIVER_HUB_TEXT_LIMITS = { hometown: 40, track: 60, tagline: 80 };
+
+const RSVP_CHOICES = [
+  { id: "yes", label: "I'll be there", short: "Going" },
+  { id: "maybe", label: "Maybe", short: "Maybe" },
+  { id: "no", label: "Won't make it", short: "Out" }
+];
 
 function seasonSnapshot(id, label) {
   const schedule = structuredClone(data.schedule || []);
@@ -989,7 +1038,9 @@ function refreshIdentity() {
     renderStandings();
     renderPodiumAndHomeStandings();
     renderResultDetail();
+    renderDrivers();
   }
+  renderRaceRsvp();
 }
 
 function renderNavAccount() {
@@ -1250,6 +1301,7 @@ async function initFirebase() {
       updateAdminAccess();
       if (user) recordMemberVisit(user);
       listenChatReads(user);
+      rsvpChanging = false;
     });
     await auth.authStateReady();
     await loadFromFirestore();
@@ -1259,6 +1311,7 @@ async function initFirebase() {
     listenDailyMessage();
     listenResults();
     loadMemberNames();
+    loadDriverProfiles();
   } catch (err) {
     console.error("Firebase init failed", err);
     useFirebase = false;
@@ -1696,6 +1749,260 @@ async function loadMemberNames(force = false) {
     console.error("Could not load member names", error);
   }
 }
+
+// ---------- Driver Hub (member profiles) ----------
+async function loadDriverProfiles(force = false) {
+  if (!useFirebase || (!force && Date.now() - driverProfilesLoadedAt < 300000)) return;
+  driverProfilesLoadedAt = Date.now();
+  try {
+    const snap = await getDocs(collection(db, "driverProfiles"));
+    driverProfiles = snap.docs.map((d) => ({ ...d.data(), uid: d.id }));
+    renderDrivers();
+    renderDriverHub();
+  } catch (error) {
+    driverProfilesLoadedAt = 0;
+    console.error("Could not load driver profiles", error);
+  }
+}
+
+function profileForDriver(name) {
+  const key = normalizeDriverName(name);
+  return driverProfiles.find((profile) => normalizeDriverName(profile.iracingName) === key) || null;
+}
+
+function myDriverProfile() {
+  return authUser ? driverProfiles.find((profile) => profile.uid === authUser.uid) || null : null;
+}
+
+// The driver's latest stats from uploaded results: this season first, then any earlier season.
+function syncedDriverStats(name) {
+  const key = normalizeDriverName(name);
+  const current = computeStandings().find((d) => normalizeDriverName(d.name) === key);
+  if (current?.irating != null) return current;
+  const seasons = (data.seasons || [])
+    .filter((season) => season.id !== data.activeSeasonId)
+    .sort((a, b) => String(b.firstRaceDate || "").localeCompare(String(a.firstRaceDate || "")));
+  for (const season of seasons) {
+    const past = computeStandings(season).find((d) => normalizeDriverName(d.name) === key);
+    if (past?.irating != null) return { ...(current || {}), irating: past.irating, iratingFromPast: true };
+  }
+  return current || null;
+}
+
+function fillDriverHubSelects() {
+  const trackList = document.getElementById("hubTrackOptions");
+  if (trackList && !trackList.options.length) {
+    trackList.innerHTML = DRIVER_HUB_TRACK_SUGGESTIONS.map((name) => `<option value="${escapeHtml(name)}"></option>`).join("");
+  }
+  document.querySelectorAll("[data-hub-field]").forEach((select) => {
+    if (select.options.length) return;
+    const options = DRIVER_HUB_OPTIONS[select.dataset.hubField] || [];
+    select.innerHTML = `<option value="">Choose…</option>${options
+      .map((option) => `<option value="${escapeHtml(option)}">${escapeHtml(option)}</option>`)
+      .join("")}`;
+  });
+}
+
+function renderDriverHub() {
+  const card = document.getElementById("driverHubCard");
+  if (!card) return;
+  const allowed = useFirebase && isMemberSignedIn();
+  card.classList.toggle("hidden", !allowed);
+  if (!allowed) return;
+  fillDriverHubSelects();
+  const name = memberProfile.iracingName;
+  const stats = syncedDriverStats(name);
+  const statItem = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  document.getElementById("driverHubSynced").innerHTML = `<p class="driver-hub-synced-title">Synced from race results · <strong>${escapeHtml(name)}</strong></p>
+    <dl class="driver-hub-stats">
+      ${statItem("iRating", stats?.irating == null ? "–" : stats.irating.toLocaleString())}
+      ${statItem("Points", stats?.points ?? 0)}
+      ${statItem("Wins", stats?.wins ?? 0)}
+      ${statItem("Starts", stats?.starts ?? 0)}
+    </dl>
+    ${stats ? "" : `<p class="muted small">No results under this name yet. They'll appear here after your first uploaded race.</p>`}`;
+  // Don't overwrite what the member is typing.
+  const form = document.getElementById("driverHubForm");
+  if (form.dataset.dirty === "true") return;
+  const profile = myDriverProfile() || {};
+  document.getElementById("hubCarNumber").value = profile.carNumber || "";
+  document.getElementById("hubHometown").value = profile.hometown || "";
+  document.getElementById("hubTrack").value = profile.track || "";
+  document.getElementById("hubTagline").value = profile.tagline || "";
+  form.querySelectorAll("[data-hub-field]").forEach((select) => {
+    const value = profile[select.dataset.hubField] || "";
+    select.value = [...select.options].some((option) => option.value === value) ? value : "";
+  });
+}
+
+async function saveDriverHub(event) {
+  event.preventDefault();
+  const status = document.getElementById("driverHubStatus");
+  const form = document.getElementById("driverHubForm");
+  if (!useFirebase || !isMemberSignedIn()) {
+    status.textContent = "Sign in with your member account to save a profile.";
+    return;
+  }
+  const carNumber = document.getElementById("hubCarNumber").value.trim();
+  if (carNumber && !/^[0-9]{1,3}$/.test(carNumber)) {
+    status.textContent = "Car number must be 1 to 3 digits.";
+    return;
+  }
+  const profile = {
+    iracingName: memberProfile.iracingName,
+    carNumber,
+    hometown: document.getElementById("hubHometown").value.trim().slice(0, DRIVER_HUB_TEXT_LIMITS.hometown),
+    track: document.getElementById("hubTrack").value.trim().slice(0, DRIVER_HUB_TEXT_LIMITS.track),
+    tagline: document.getElementById("hubTagline").value.trim().slice(0, DRIVER_HUB_TEXT_LIMITS.tagline),
+    updatedAt: Date.now()
+  };
+  form.querySelectorAll("[data-hub-field]").forEach((select) => {
+    const field = select.dataset.hubField;
+    profile[field] = DRIVER_HUB_OPTIONS[field].includes(select.value) ? select.value : "";
+  });
+  const button = document.getElementById("driverHubSave");
+  button.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    await setDoc(doc(db, "driverProfiles", authUser.uid), profile);
+    driverProfiles = [...driverProfiles.filter((p) => p.uid !== authUser.uid), { ...profile, uid: authUser.uid }];
+    form.dataset.dirty = "false";
+    status.textContent = "Saved. Your card in the Drivers tab is updated.";
+    renderDrivers();
+  } catch (error) {
+    console.error("Could not save driver profile", error);
+    status.textContent = `Could not save your profile: ${friendlyAuthError(error)}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function renderDriverProfileMarkup(profile) {
+  if (!profile) return "";
+  const lines = Object.entries(DRIVER_HUB_LABELS)
+    .filter(([field]) => profile[field])
+    .map(([field, label]) => `<div class="stat-line"><span>${label}</span><span>${escapeHtml(profile[field])}</span></div>`)
+    .join("");
+  if (!lines) return "";
+  return `<div class="driver-card-profile">${lines}</div>`;
+}
+
+// ---------- Next race RSVP ----------
+
+function getUpcomingRace() {
+  return data.schedule
+    .filter((s) => s.status === "upcoming")
+    .sort((a, b) => (a.startAt || a.date).localeCompare(b.startAt || b.date))[0] || null;
+}
+
+function raceRsvpKey(race) {
+  if (!race?.id) return null;
+  return `${data.activeSeasonId || "season"}__${race.id}`.replace(/[/_]+/g, "-").slice(0, 120);
+}
+
+function listenRaceRsvps(race) {
+  const key = useFirebase ? raceRsvpKey(race) : null;
+  if (key === rsvpRaceKey) return;
+  if (unsubRsvps) unsubRsvps();
+  unsubRsvps = null;
+  rsvpRaceKey = key;
+  raceRsvps = [];
+  rsvpChanging = false;
+  if (!key) return;
+  unsubRsvps = onSnapshot(query(collection(db, "raceRsvps"), where("raceId", "==", key)), (snap) => {
+    if (key !== rsvpRaceKey) return;
+    raceRsvps = snap.docs.map((d) => d.data());
+    renderRaceRsvp();
+  }, (error) => {
+    console.error("RSVP listener failed", error);
+  });
+}
+
+function myRsvpChoice() {
+  if (!authUser) return null;
+  return raceRsvps.find((rsvp) => rsvp.uid === authUser.uid)?.choice || null;
+}
+
+function renderRaceRsvp() {
+  const box = document.getElementById("raceRsvp");
+  if (!box) return;
+  if (!useFirebase || !rsvpRaceKey) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  const canRsvp = isMemberSignedIn();
+  const mine = canRsvp ? myRsvpChoice() : null;
+  const showButtons = canRsvp && (!mine || rsvpChanging);
+  const counts = RSVP_CHOICES.map((choice) => ({
+    ...choice,
+    names: raceRsvps
+      .filter((rsvp) => rsvp.choice === choice.id)
+      .map((rsvp) => rsvp.name)
+      .sort((a, b) => a.localeCompare(b))
+  }));
+  const buttons = `<div class="rsvp-buttons">${RSVP_CHOICES.map((choice) => `<button type="button" class="rsvp-btn rsvp-${choice.id}${mine === choice.id ? " chosen" : ""}" data-rsvp="${choice.id}" aria-pressed="${mine === choice.id}"${rsvpSaving ? " disabled" : ""}>${choice.label}</button>`).join("")}</div>`;
+  const totals = `<div class="rsvp-totals">${counts.map((choice) => `<span class="rsvp-total rsvp-${choice.id}${mine === choice.id ? " mine" : ""}"><strong>${choice.names.length}</strong> ${choice.short}</span>`).join("")}</div>`;
+  const anyone = counts.some((choice) => choice.names.length);
+  const who = anyone
+    ? `<details class="rsvp-who"><summary>See who</summary>${counts
+      .filter((choice) => choice.names.length)
+      .map((choice) => `<p><span class="rsvp-who-label rsvp-${choice.id}">${choice.short}:</span> ${choice.names.map(escapeHtml).join(", ")}</p>`)
+      .join("")}</details>`
+    : "";
+  let body;
+  if (showButtons) {
+    body = `<p class="rsvp-prompt">Are you racing?</p>${buttons}${mine ? `<button type="button" class="rsvp-link" data-rsvp-cancel>Keep my choice</button>` : ""}`;
+  } else if (mine) {
+    const label = RSVP_CHOICES.find((choice) => choice.id === mine)?.label || mine;
+    body = `<p class="rsvp-prompt">Your answer: <strong class="rsvp-${mine}">${escapeHtml(label)}</strong></p>${totals}${who}<button type="button" class="btn small ghost rsvp-change" data-rsvp-change>Change my choice</button>`;
+  } else {
+    body = `<p class="rsvp-prompt">Who's racing?</p>${totals}${who}<p class="muted small">Sign in with your member account to RSVP.</p>`;
+  }
+  box.innerHTML = body;
+}
+
+async function setRaceRsvp(choice) {
+  if (!useFirebase || !isMemberSignedIn() || !rsvpRaceKey || rsvpSaving) return;
+  if (!RSVP_CHOICES.some((item) => item.id === choice)) return;
+  if (myRsvpChoice() === choice) {
+    rsvpChanging = false;
+    renderRaceRsvp();
+    return;
+  }
+  const rsvp = { raceId: rsvpRaceKey, uid: authUser.uid, name: memberProfile.iracingName, choice, ts: Date.now() };
+  const previous = raceRsvps;
+  raceRsvps = [...raceRsvps.filter((item) => item.uid !== authUser.uid), rsvp];
+  rsvpChanging = false;
+  rsvpSaving = true;
+  renderRaceRsvp();
+  try {
+    await setDoc(doc(db, "raceRsvps", `${rsvpRaceKey}_${authUser.uid}`), rsvp);
+  } catch (error) {
+    console.error("Could not save RSVP", error);
+    raceRsvps = previous;
+    setStatusBanner(`Could not save your RSVP: ${friendlyAuthError(error)}`);
+  } finally {
+    rsvpSaving = false;
+    renderRaceRsvp();
+  }
+}
+
+document.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const choiceButton = event.target.closest("[data-rsvp]");
+  if (choiceButton) {
+    setRaceRsvp(choiceButton.dataset.rsvp);
+    return;
+  }
+  if (event.target.closest("[data-rsvp-change]")) {
+    rsvpChanging = true;
+    renderRaceRsvp();
+  } else if (event.target.closest("[data-rsvp-cancel]")) {
+    rsvpChanging = false;
+    renderRaceRsvp();
+  }
+});
 
 function mentionableNames() {
   const names = new Set([ADMIN_MENTION, ...memberNames]);
@@ -2339,13 +2646,12 @@ function showSection(id, addHistoryEntry = false) {
     markHubTopicRead(hubReadTopic);
   }
   if (id === "settings") renderSettingsLink();
+  if (id === "drivers" || id === "settings") loadDriverProfiles();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function renderHome() {
-  const upcoming = data.schedule
-    .filter((s) => s.status === "upcoming")
-    .sort((a, b) => (a.startAt || a.date).localeCompare(b.startAt || b.date))[0];
+  const upcoming = getUpcomingRace();
   const card = document.getElementById("nextRaceCard");
   const scheduleLink = `<a href="#schedule" class="btn small ghost next-race-schedule">View Schedule</a>`;
   document.getElementById("nextRaceHeading").textContent = upcoming ? `Next Race · Round ${upcoming.round}` : "Next Race";
@@ -2360,12 +2666,15 @@ function renderHome() {
       <div class="next-race-side">
         <span class="badge upcoming">Upcoming</span>
         <div class="next-race-map">${renderTrackMap(upcoming.track, upcoming.config)}</div>
-      </div>`;
+      </div>
+      <div class="race-rsvp hidden" id="raceRsvp" aria-live="polite"></div>`;
   } else if (data.activeSeasonId === null) {
     card.innerHTML = `<div class="next-race-info"><h3>No current season</h3><div class="meta">Add a season and make it current in Admin</div></div>`;
   } else {
     card.innerHTML = `<div class="next-race-info"><h3>Season complete</h3><div class="meta">No upcoming rounds</div>${scheduleLink}</div>`;
   }
+  listenRaceRsvps(upcoming);
+  renderRaceRsvp();
   const seasonFinale = renderSeasonFinaleMarkup(data);
   const seasonFinaleCard = document.getElementById("seasonFinale");
   seasonFinaleCard.innerHTML = seasonFinale;
@@ -2878,23 +3187,43 @@ function renderSeasonSelector() {
 function renderDrivers() {
   const standings = computeStandings();
   const grid = document.getElementById("driversGrid");
-  if (!standings.length) {
+  // Members who filled in the Driver Hub but haven't raced this season yet still get a card.
+  const racedNames = new Set(standings.map((d) => normalizeDriverName(d.name)));
+  const newcomers = driverProfiles
+    .filter((profile) => profile.iracingName && !racedNames.has(normalizeDriverName(profile.iracingName)))
+    .sort((a, b) => a.iracingName.localeCompare(b.iracingName));
+  if (!standings.length && !newcomers.length) {
     grid.innerHTML = `<p class="muted">No drivers yet.</p>`;
     return;
   }
-  grid.innerHTML = standings
-    .map(
-      (d, i) => `<div class="driver-card">
-      <div class="name">${i + 1}. ${escapeHtml(d.name)}</div>
+  const header = (name, profile, prefix = "") => `<div class="driver-card-head">
+      <div class="name">${prefix}${escapeHtml(name)}</div>
+      ${profile?.carNumber ? `<span class="driver-car-number" title="Car number">#${escapeHtml(profile.carNumber)}</span>` : ""}
+    </div>
+    ${profile?.tagline ? `<p class="driver-tagline">“${escapeHtml(profile.tagline)}”</p>` : ""}`;
+  const racedCards = standings.map((d, i) => {
+    const profile = profileForDriver(d.name);
+    return `<div class="driver-card${isMyDriverName(d.name) ? " mine" : ""}">
+      ${header(d.name, profile, `${i + 1}. `)}
       <div class="stat-line"><span>Points</span><strong>${d.points}</strong></div>
       <div class="stat-line"><span>Wins</span><span>${d.wins}</span></div>
       <div class="stat-line"><span>Podiums</span><span>${d.podiums}</span></div>
       <div class="stat-line"><span>Starts</span><span>${d.starts}</span></div>
       <div class="stat-line"><span>iRating</span><span>${d.irating == null ? "–" : d.irating.toLocaleString()}</span></div>
       <div class="stat-line"><span>Best finish</span><span>${d.best}</span></div>
-    </div>`
-    )
-    .join("");
+      ${renderDriverProfileMarkup(profile)}
+    </div>`;
+  });
+  const newcomerCards = newcomers.map((profile) => {
+    const stats = syncedDriverStats(profile.iracingName);
+    return `<div class="driver-card${isMyDriverName(profile.iracingName) ? " mine" : ""}">
+      ${header(profile.iracingName, profile)}
+      <div class="stat-line"><span>Starts</span><span>0 this season</span></div>
+      <div class="stat-line"><span>iRating</span><span>${stats?.irating == null ? "–" : stats.irating.toLocaleString()}</span></div>
+      ${renderDriverProfileMarkup(profile)}
+    </div>`;
+  });
+  grid.innerHTML = [...racedCards, ...newcomerCards].join("");
 }
 
 function renderHub() {
@@ -4119,6 +4448,7 @@ function renderSettingsLink() {
   document.getElementById("settingsLink").classList.toggle("hidden", !allowed);
   document.getElementById("settingsMembersOnly").classList.toggle("hidden", allowed);
   document.getElementById("notifySettings").classList.toggle("hidden", !allowed);
+  renderDriverHub();
   notifier?.render();
 }
 
@@ -5501,6 +5831,13 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
     alert("Import failed: " + ex.message);
   }
   e.target.value = "";
+});
+
+const driverHubForm = document.getElementById("driverHubForm");
+driverHubForm.addEventListener("submit", saveDriverHub);
+driverHubForm.addEventListener("input", () => {
+  driverHubForm.dataset.dirty = "true";
+  document.getElementById("driverHubStatus").textContent = "";
 });
 
 notifier = createNotifications({

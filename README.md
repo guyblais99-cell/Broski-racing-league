@@ -47,7 +47,7 @@ Only use the web app config shown there. Do not copy a service-account key or Ad
 2. Apply the rules in `firestore.rules`
 3. **Publish**
 
-Firestore rules apply to the whole project. If you reuse a Firebase project for another app, merge these rules with the existing rules instead of replacing them. This league currently uses the top-level collections `league`, `schedule`, `results`, `seasons`, `messages`, `dailyMessages`, and `dailyPollVotes`; check that those paths do not collide with existing data.
+Firestore rules apply to the whole project. If you reuse a Firebase project for another app, merge these rules with the existing rules instead of replacing them. This league currently uses the top-level collections `league`, `schedule`, `results`, `seasons`, `messages`, `dailyMessages`, `dailyPollVotes`, `driverProfiles`, and `raceRsvps`; check that those paths do not collide with existing data.
 
 Rules summary:
 
@@ -121,7 +121,8 @@ The cached app shell can open without a connection; Firebase data still requires
 - About — league overview and how results are uploaded and calculated
 - Season history — standings and race-by-race results for past seasons
 - Daily message — admin announcements with optional one-vote-per-browser polls, plus extra messages and polls listed under it
-- Drivers — roster from results
+- Drivers — roster from results; members add a Driver Hub profile (car number, rig, experience, favourite track and more) under Settings, shown on their card beside the iRating and stats from uploaded results
+- Next race RSVP — members pick I'll be there / Maybe / Won't make it on the home page, see the totals and who answered, and can change their choice
 - Group Chat — separate topic boards, full-page message history with older messages loaded as you scroll, and Admin tools to filter and delete messages; the mobile composer collapses by default
 - Standings — public protest form with an optional replay timestamp; submissions are available to admins in the Community section
 - Admin — grouped sections for results/scoring, events/seasons, community, and league/data settings; race video links save separately from result uploads; admins can filter/delete chat messages and delete selected or all protests; the active season label follows the season marked current, seasons can be renamed or deleted, rounds can be edited or deleted with their results, and the original demo season can be restored without replacing existing seasons

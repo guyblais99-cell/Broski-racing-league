@@ -376,7 +376,7 @@
     <section id="drivers" class="section">
       <div class="section-head">
         <h1>Drivers</h1>
-        <p class="muted">Roster built from uploaded results and manual entries.</p>
+        <p class="muted">Roster built from uploaded results, plus the profiles drivers fill in under Settings.</p>
       </div>
       <div class="drivers-grid" id="driversGrid"></div>
     </section>
@@ -477,10 +477,64 @@
     <section id="settings" class="section">
       <div class="section-head">
         <h1>Settings</h1>
-        <p class="muted">Choose what the league tells you about. These settings apply to this device.</p>
+        <p class="muted">Your driver profile, and what the league tells you about.</p>
       </div>
       <div class="card" id="settingsMembersOnly">
-        <p class="muted">Sign in with your member account to manage notifications.</p>
+        <p class="muted">Sign in with your member account to set up your driver profile and notifications.</p>
+      </div>
+      <div class="card settings-card hidden" id="driverHubCard">
+        <h2>Driver Hub</h2>
+        <p class="muted small">Tell the league about yourself. Your answers show on your card in the Drivers tab, next to the stats from your race results.</p>
+        <div class="driver-hub-synced" id="driverHubSynced"></div>
+        <form id="driverHubForm" class="driver-hub-form">
+          <div class="driver-hub-grid">
+            <div class="form-row">
+              <label for="hubCarNumber">Car number</label>
+              <input type="text" id="hubCarNumber" inputmode="numeric" maxlength="3" pattern="[0-9]{1,3}" placeholder="e.g. 27" />
+            </div>
+            <div class="form-row">
+              <label for="hubHometown">Hometown</label>
+              <input type="text" id="hubHometown" maxlength="40" placeholder="City, Province/State" />
+            </div>
+            <div class="form-row">
+              <label for="hubExperience">Sim racing experience</label>
+              <select id="hubExperience" data-hub-field="experience"></select>
+            </div>
+            <div class="form-row">
+              <label for="hubDiscipline">Favourite discipline</label>
+              <select id="hubDiscipline" data-hub-field="discipline"></select>
+            </div>
+            <div class="form-row">
+              <label for="hubRig">Rig setup</label>
+              <select id="hubRig" data-hub-field="rig"></select>
+            </div>
+            <div class="form-row">
+              <label for="hubWheel">Wheel base</label>
+              <select id="hubWheel" data-hub-field="wheel"></select>
+            </div>
+            <div class="form-row">
+              <label for="hubStyle">Racing style</label>
+              <select id="hubStyle" data-hub-field="style"></select>
+            </div>
+            <div class="form-row">
+              <label for="hubSeries">Favourite real-world series</label>
+              <select id="hubSeries" data-hub-field="series"></select>
+            </div>
+            <div class="form-row driver-hub-wide">
+              <label for="hubTrack">Favourite track</label>
+              <input type="text" id="hubTrack" maxlength="60" list="hubTrackOptions" placeholder="Start typing a track" autocomplete="off" />
+              <datalist id="hubTrackOptions"></datalist>
+            </div>
+            <div class="form-row driver-hub-wide">
+              <label for="hubTagline">Tagline</label>
+              <input type="text" id="hubTagline" maxlength="80" placeholder="A line about you, e.g. &quot;Late braker, early apologizer&quot;" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button type="submit" class="btn primary" id="driverHubSave">Save profile</button>
+          </div>
+          <p class="muted small" id="driverHubStatus" role="status" aria-live="polite"></p>
+        </form>
       </div>
       <div class="card settings-card hidden" id="notifySettings">
         <h2>Notifications</h2>
