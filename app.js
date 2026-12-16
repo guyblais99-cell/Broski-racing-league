@@ -3258,18 +3258,18 @@ function dailyItemHtml(item, heading) {
 function pollResultsHtml(poll) {
   const tally = pollTally(poll);
   const top = Math.max(0, ...tally.counts);
-  return `<div class="daily-message-heading">Poll results</div>
-    <p class="daily-message-text">${escapeHtml(poll.text)}</p>
-    <p class="daily-poll-summary">${escapeHtml(pollResultSummary(poll, tally))}</p>
-    <div class="daily-poll-options">${(poll.options || []).map((option, index) => {
-      const count = tally.counts[index];
-      const percent = tally.total ? Math.round((count / tally.total) * 100) : 0;
-      const winner = tally.total && count === top;
-      return `<div class="daily-poll-result${winner ? " winner" : ""}" style="--percent: ${percent}%">
-        <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
-      </div>`;
-    }).join("")}</div>
-    <p class="muted small daily-poll-total">Voting closed · ${tally.total} ${tally.total === 1 ? "vote" : "votes"}</p>`;
+  const breakdown = (poll.options || []).map((option, index) => {
+    const count = tally.counts[index];
+    const percent = tally.total ? Math.round((count / tally.total) * 100) : 0;
+    const winner = tally.total && count === top;
+    return `<span class="daily-poll-mini${winner ? " winner" : ""}">${escapeHtml(option)} ${percent}%</span>`;
+  }).join("");
+  return `<div class="daily-poll-results-compact">
+    <div class="daily-message-heading">Poll results</div>
+    <p class="daily-poll-question">${escapeHtml(poll.text)}</p>
+    <p class="daily-poll-summary">${tally.total ? "🏆 " : ""}${escapeHtml(pollResultSummary(poll, tally))}</p>
+    ${tally.total ? `<div class="daily-poll-breakdown">${breakdown}</div>` : ""}
+  </div>`;
 }
 
 // The option index this member voted for in a poll, or null. Falls back to the choice saved on this

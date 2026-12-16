@@ -468,28 +468,29 @@ main {
   color: var(--accent-2);
 }
 
-.daily-poll-result {
+.daily-poll-question {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.daily-poll-results-compact .daily-poll-summary {
+  margin-top: 0.3rem;
+  font-size: 0.95rem;
+}
+
+.daily-poll-breakdown {
   display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.7rem 0.85rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background:
-    linear-gradient(90deg, rgba(255, 138, 61, 0.14) var(--percent), transparent var(--percent)),
-    var(--bg-elevated);
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
-.daily-poll-result.winner {
-  border-color: var(--accent-2);
-}
-
-.daily-poll-result.winner span::after {
-  content: " 🏆";
-}
-
-.daily-poll-result strong {
-  white-space: nowrap;
+.daily-poll-mini.winner {
+  color: var(--text);
+  font-weight: 700;
 }
 
 .daily-poll-total {
