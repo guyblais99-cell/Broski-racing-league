@@ -4295,3 +4295,29 @@ input[readonly] {
   text-decoration: underline;
   cursor: pointer;
 }
+
+.driver-hub-count {
+  margin: 0.25rem 0 0;
+  text-align: right;
+}
+
+.driver-tagline {
+  overflow-wrap: anywhere;
+}
+
+.driver-tagline-toggle {
+  display: inline;
+  margin-left: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-2);
+  font: inherit;
+  font-style: normal;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.driver-tagline-toggle:hover {
+  text-decoration: underline;
+}

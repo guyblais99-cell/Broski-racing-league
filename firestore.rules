@@ -125,7 +125,7 @@ service cloud.firestore {
         && (request.resource.data.get('carNumber', '') == ''
           || request.resource.data.carNumber.matches('[0-9]{1,3}'))
         && isShortString(request.resource.data.get('hometown', ''), 40)
-        && isShortString(request.resource.data.get('tagline', ''), 80)
+        && isShortString(request.resource.data.get('tagline', ''), 300)
         && isShortString(request.resource.data.get('experience', ''), 40)
         && isShortString(request.resource.data.get('discipline', ''), 40)
         && isShortString(request.resource.data.get('rig', ''), 40)

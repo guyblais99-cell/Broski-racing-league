@@ -447,7 +447,9 @@ const DRIVER_HUB_LABELS = {
   series: "Fav series",
   track: "Fav track"
 };
-const DRIVER_HUB_TEXT_LIMITS = { hometown: 40, track: 60, tagline: 80 };
+const DRIVER_HUB_TEXT_LIMITS = { hometown: 40, track: 60, tagline: 300 };
+// Longer taglines are cut short on driver cards, with a Read more link.
+const TAGLINE_PREVIEW_CHARS = 90;
 
 const RSVP_CHOICES = [
   { id: "yes", label: "I'll be there", short: "Going" },
@@ -1829,6 +1831,7 @@ function renderDriverHub() {
   document.getElementById("hubHometown").value = profile.hometown || "";
   document.getElementById("hubTrack").value = profile.track || "";
   document.getElementById("hubTagline").value = profile.tagline || "";
+  updateTaglineCount();
   form.querySelectorAll("[data-hub-field]").forEach((select) => {
     const value = profile[select.dataset.hubField] || "";
     select.value = [...select.options].some((option) => option.value === value) ? value : "";
@@ -1876,6 +1879,41 @@ async function saveDriverHub(event) {
     button.disabled = false;
   }
 }
+
+function updateTaglineCount() {
+  const input = document.getElementById("hubTagline");
+  const count = document.getElementById("hubTaglineCount");
+  if (input && count) count.textContent = `${input.value.length} / ${DRIVER_HUB_TEXT_LIMITS.tagline}`;
+}
+
+// Cuts at a word break near the preview length.
+function taglinePreview(text) {
+  const cut = text.slice(0, TAGLINE_PREVIEW_CHARS);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > TAGLINE_PREVIEW_CHARS * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, "")}…`;
+}
+
+function renderDriverTagline(tagline) {
+  const text = String(tagline || "").trim();
+  if (!text) return "";
+  if (text.length <= TAGLINE_PREVIEW_CHARS) return `<p class="driver-tagline">“${escapeHtml(text)}”</p>`;
+  return `<p class="driver-tagline driver-tagline-long">
+      <span class="driver-tagline-short">“${escapeHtml(taglinePreview(text))}”</span>
+      <span class="driver-tagline-full" hidden>“${escapeHtml(text)}”</span>
+      <button type="button" class="driver-tagline-toggle" aria-expanded="false">Read more</button>
+    </p>`;
+}
+
+document.addEventListener("click", (event) => {
+  const toggle = event.target instanceof Element ? event.target.closest(".driver-tagline-toggle") : null;
+  if (!toggle) return;
+  const box = toggle.closest(".driver-tagline-long");
+  const open = toggle.getAttribute("aria-expanded") !== "true";
+  box.querySelector(".driver-tagline-short").hidden = open;
+  box.querySelector(".driver-tagline-full").hidden = !open;
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.textContent = open ? "Show less" : "Read more";
+});
 
 function renderDriverProfileMarkup(profile) {
   if (!profile) return "";
@@ -3206,7 +3244,7 @@ function renderDrivers() {
       <div class="name">${prefix}${escapeHtml(name)}</div>
       ${profile?.carNumber ? `<span class="driver-car-number" title="Car number">#${escapeHtml(profile.carNumber)}</span>` : ""}
     </div>
-    ${profile?.tagline ? `<p class="driver-tagline">“${escapeHtml(profile.tagline)}”</p>` : ""}`;
+    ${renderDriverTagline(profile?.tagline)}`;
   const racedCards = standings.map((d, i) => {
     const profile = profileForDriver(d.name);
     return `<div class="driver-card${isMyDriverName(d.name) ? " mine" : ""}">
@@ -5843,6 +5881,7 @@ const driverHubForm = document.getElementById("driverHubForm");
 driverHubForm.addEventListener("submit", saveDriverHub);
 driverHubForm.addEventListener("input", () => {
   driverHubForm.dataset.dirty = "true";
+  updateTaglineCount();
   document.getElementById("driverHubStatus").textContent = "";
 });
 
