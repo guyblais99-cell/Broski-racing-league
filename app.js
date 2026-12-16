@@ -2038,8 +2038,8 @@ async function setRaceRsvp(choice) {
     renderRaceRsvp();
     return;
   }
-  // First tap only marks it; the second tap on the same option saves.
-  if (rsvpPending !== choice) {
+  // A first answer saves right away. Changing an answer takes two taps: the first only marks it.
+  if (mine && rsvpPending !== choice) {
     rsvpPending = choice;
     renderRaceRsvp();
     return;
@@ -3712,14 +3712,15 @@ function renderDailyMessage() {
       const pollId = button.dataset.pollId;
       const index = Number(button.dataset.optionIndex);
       const poll = dailyPolls().find((item) => item.id === pollId);
-      // Like the race RSVP: the first tap marks an option, a second tap on it casts the vote.
-      // Tapping your current vote cancels a pending change.
-      if (!poll || myPollChoice(poll) === index) {
+      // Like the race RSVP: a first vote counts on one tap. Changing it takes two taps: the first
+      // only marks the new option. Tapping your current vote cancels a pending change.
+      const current = poll ? myPollChoice(poll) : null;
+      if (!poll || current === index) {
         pollPending.delete(pollId);
         renderDailyMessage();
         return;
       }
-      if (pollPending.get(pollId) !== index) {
+      if (current !== null && pollPending.get(pollId) !== index) {
         pollPending.set(pollId, index);
         renderDailyMessage();
         return;
