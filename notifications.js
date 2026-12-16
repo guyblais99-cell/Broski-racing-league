@@ -46,6 +46,13 @@ export function mentionsAdmins(text) {
   return mentionsName(text, ADMIN_MENTION);
 }
 
+// "@everyone" tags every member, but only counts in an admin's message (the rules only let admins mark one).
+export const EVERYONE_MENTION = "everyone";
+
+export function mentionsEveryone(message) {
+  return message?.admin === true && mentionsName(message.text || "", EVERYONE_MENTION);
+}
+
 export function createNotifications(api) {
   const $ = (id) => document.getElementById(id);
   let S = { ...DEFAULTS };
@@ -154,7 +161,8 @@ export function createNotifications(api) {
     const mentionedByName = mentionsName(message.text, me)
       || Boolean(me && message.replyTo?.name?.toLowerCase() === me.toLowerCase());
     const mentionedAsAdmin = !mentionedByName && api.isAdmin() && mentionsAdmins(message.text);
-    const mentioned = mentionedByName || mentionedAsAdmin;
+    const mentionedEveryone = !mentionedByName && !mentionedAsAdmin && mentionsEveryone(message);
+    const mentioned = mentionedByName || mentionedAsAdmin || mentionedEveryone;
     if (S.chat === "mentions" && !mentioned) return;
     // Already looking at this topic: no need to announce it.
     if (document.visibilityState === "visible" && api.isViewingChatTopic(message.topic)) return;
@@ -162,7 +170,9 @@ export function createNotifications(api) {
       ? `${message.name} ${message.replyTo?.name?.toLowerCase() === me.toLowerCase() ? "replied to you" : "mentioned you"} in ${message.topic}`
       : mentionedAsAdmin
         ? `${message.name} tagged admins in ${message.topic}`
-        : `${message.name} in ${message.topic}`;
+        : mentionedEveryone
+          ? `${message.name} tagged everyone in ${message.topic}`
+          : `${message.name} in ${message.topic}`;
     deliver({
       title,
       body: S.preview ? message.text.slice(0, 140) : "New Group Chat message",

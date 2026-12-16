@@ -1,6 +1,6 @@
 import { firebaseConfig, FIREBASE_ADMIN_EMAIL, FIREBASE_ENABLED } from "./firebase-config.js";
 import { createIntroVideo } from "./intro-video.js";
-import { createNotifications, splitMentions, mentionsName, mentionsAdmins, ADMIN_MENTION } from "./notifications.js";
+import { createNotifications, splitMentions, mentionsName, mentionsAdmins, mentionsEveryone, ADMIN_MENTION, EVERYONE_MENTION } from "./notifications.js";
 import { attachMentionAutocomplete } from "./mentions.js";
 import { IRACING_TRACKS, trackConfigs, trackMapSvg } from "./track-maps.js";
 
@@ -2004,23 +2004,29 @@ document.addEventListener("click", (event) => {
   }
 });
 
-function mentionableNames() {
+// @everyone is only highlighted in admins' messages, where it notifies every member.
+function mentionableNames(message = null) {
   const names = new Set([ADMIN_MENTION, ...memberNames]);
+  if (message?.admin) names.add(EVERYONE_MENTION);
   if (memberProfile?.iracingName) names.add(memberProfile.iracingName);
   return [...names];
 }
 
 function isMentionOfMe(name) {
   if (name.toLowerCase() === ADMIN_MENTION) return hasAdminAccess();
+  if (name.toLowerCase() === EVERYONE_MENTION) return isMemberSignedIn() || hasAdminAccess();
   return isMyDriverName(name);
 }
 
-function mentionsMe(text) {
-  return mentionsName(text, memberProfile?.iracingName) || (hasAdminAccess() && mentionsAdmins(text));
+function mentionsMe(message) {
+  const text = message.text || "";
+  return mentionsName(text, memberProfile?.iracingName)
+    || (hasAdminAccess() && mentionsAdmins(text))
+    || ((isMemberSignedIn() || hasAdminAccess()) && mentionsEveryone(message));
 }
 
-function renderMessageBody(text) {
-  return splitMentions(text, mentionableNames())
+function renderMessageBody(message) {
+  return splitMentions(message.text, mentionableNames(message))
     .map((part) => (part.mention
       ? `<span class="mention${isMentionOfMe(part.mention) ? " mention-me" : ""}">${escapeHtml(part.text)}</span>`
       : escapeHtml(part.text)))
@@ -3276,10 +3282,10 @@ function renderHub() {
   feed.innerHTML = `${visibleMessages.length
     ? visibleMessages
     .map(
-      (m) => `<div class="hub-message${mentionsMe(m.text) || isReplyToMe(m) ? " hub-message-mentioned" : ""}" data-message-id="${escapeHtml(m.id)}">
+      (m) => `<div class="hub-message${mentionsMe(m) || isReplyToMe(m) ? " hub-message-mentioned" : ""}" data-message-id="${escapeHtml(m.id)}">
       <div class="meta"><span class="hub-message-author"><strong>${escapeHtml(m.name)}</strong>${m.admin ? '<span class="chat-admin-tag">Admin</span>' : ""}</span><span>${new Date(m.ts).toLocaleString()}</span></div>
       ${m.replyTo ? `<button type="button" class="hub-reply-quote" data-jump-to="${escapeHtml(m.replyTo.id)}" aria-label="Show the message from ${escapeHtml(m.replyTo.name)} this replies to"><span class="hub-reply-quote-name">↩ ${escapeHtml(m.replyTo.name)}</span><span class="hub-reply-quote-text">${escapeHtml(m.replyTo.text)}</span></button>` : ""}
-      ${m.text ? `<div class="body">${renderMessageBody(m.text)}</div>` : ""}
+      ${m.text ? `<div class="body">${renderMessageBody(m)}</div>` : ""}
       ${m.thumb ? `<button type="button" class="hub-message-image" data-chat-image="${escapeHtml(m.id)}" aria-label="Open picture from ${escapeHtml(m.name)}"><img src="${m.thumb}" alt="" loading="lazy" /></button>` : ""}
       ${chatMessageActionsHtml(m)}
     </div>`
@@ -5853,7 +5859,8 @@ notifier = createNotifications({
 
 attachMentionAutocomplete(document.getElementById("hubMessage"), () => {
   loadMemberNames();
-  return [ADMIN_MENTION, ...memberNames.filter((name) => !isMyDriverName(name))];
+  const pinned = hasAdminAccess() ? [EVERYONE_MENTION, ADMIN_MENTION] : [ADMIN_MENTION];
+  return [...pinned, ...memberNames.filter((name) => !isMyDriverName(name))];
 });
 
 const hubNameInput = document.getElementById("hubName");
