@@ -4182,84 +4182,86 @@ input[readonly] {
 }
 
 .rsvp-btn {
+  --rsvp-color: 255, 255, 255;
+  display: flex;
   flex: 1 1 0;
-  min-width: 6.5rem;
-  padding: 0.5rem 0.7rem;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.45rem 0.4rem;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--bg-elevated);
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   transition: 0.15s ease;
 }
 
+.rsvp-btn.rsvp-yes { --rsvp-color: 45, 212, 168; }
+.rsvp-btn.rsvp-maybe { --rsvp-color: 245, 197, 66; }
+.rsvp-btn.rsvp-no { --rsvp-color: 255, 92, 92; }
+
+.rsvp-btn-label {
+  text-align: center;
+}
+
+.rsvp-btn-count {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
 .rsvp-btn:disabled {
-  opacity: 0.6;
   cursor: default;
 }
 
-.rsvp-btn.rsvp-yes:hover:not(:disabled),
-.rsvp-btn.rsvp-yes.chosen {
-  border-color: var(--success);
-  background: rgba(45, 212, 168, 0.12);
+.rsvp-btn:hover:not(:disabled):not(.chosen) {
+  border-color: rgba(var(--rsvp-color), 0.45);
 }
 
-.rsvp-btn.rsvp-maybe:hover:not(:disabled),
-.rsvp-btn.rsvp-maybe.chosen {
-  border-color: var(--warning);
-  background: rgba(245, 197, 66, 0.12);
+/* First tap: half highlight, waiting for a second tap to confirm. */
+.rsvp-btn.pending {
+  border-color: rgba(var(--rsvp-color), 0.5);
+  border-style: dashed;
+  background: rgba(var(--rsvp-color), 0.07);
+  color: rgba(var(--rsvp-color), 0.75);
 }
 
-.rsvp-btn.rsvp-no:hover:not(:disabled),
-.rsvp-btn.rsvp-no.chosen {
-  border-color: var(--danger);
-  background: rgba(255, 92, 92, 0.12);
+.rsvp-btn.pending .rsvp-btn-count {
+  color: rgba(var(--rsvp-color), 0.75);
 }
 
-.rsvp-prompt strong.rsvp-yes,
-.rsvp-total.rsvp-yes strong,
+/* Saved answer: full highlight. */
+.rsvp-btn.chosen {
+  border-color: rgb(var(--rsvp-color));
+  background: rgba(var(--rsvp-color), 0.2);
+  color: rgb(var(--rsvp-color));
+  box-shadow: 0 0 12px rgba(var(--rsvp-color), 0.25);
+}
+
+.rsvp-btn.chosen .rsvp-btn-count {
+  color: rgb(var(--rsvp-color));
+}
+
+.rsvp-prompt strong {
+  color: var(--text);
+}
+
 .rsvp-who-label.rsvp-yes {
   color: var(--success);
 }
 
-.rsvp-prompt strong.rsvp-maybe,
-.rsvp-total.rsvp-maybe strong,
 .rsvp-who-label.rsvp-maybe {
   color: var(--warning);
 }
 
-.rsvp-prompt strong.rsvp-no,
-.rsvp-total.rsvp-no strong,
 .rsvp-who-label.rsvp-no {
   color: var(--danger);
-}
-
-.rsvp-totals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.rsvp-total {
-  padding: 0.3rem 0.7rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  font-size: 0.84rem;
-  color: var(--muted);
-}
-
-.rsvp-total strong {
-  margin-right: 0.15rem;
-  font-size: 0.95rem;
-}
-
-.rsvp-total.mine {
-  border-color: rgba(255, 255, 255, 0.28);
-  color: var(--text);
 }
 
 .rsvp-who {
@@ -4280,20 +4282,8 @@ input[readonly] {
   font-weight: 700;
 }
 
-.rsvp-change {
-  margin-top: 0.7rem;
-}
-
-.rsvp-link {
-  margin-top: 0.5rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.82rem;
-  text-decoration: underline;
-  cursor: pointer;
+.rsvp-signin {
+  margin: 0.5rem 0 0;
 }
 
 .driver-hub-count {

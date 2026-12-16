@@ -412,7 +412,8 @@ let driverProfilesLoadedAt = 0;
 let raceRsvps = [];
 let rsvpRaceKey = null;
 let unsubRsvps = null;
-let rsvpChanging = false;
+let rsvpPending = null;
+let rsvpWhoOpen = false;
 let rsvpSaving = false;
 
 // Answers are picked from these lists; the stats (iRating, points, wins…) come from uploaded results,
@@ -919,6 +920,8 @@ async function refreshAdminMembers() {
   adminMembers = Array.from(byUid.values()).map((m) => ({
     ...m,
     isAdmin: !!m.email && adminEmails.has(normalizeEmail(m.email)),
+    // The league's default admin account (firebase-config.js) isn't counted as a member.
+    isOwnerAccount: !!m.email && normalizeEmail(m.email) === normalizeEmail(FIREBASE_ADMIN_EMAIL),
     starts: startsByName.get(normalizeDriverName(m.iracingName)) || 0
   }));
   status.textContent = statsSnap
@@ -927,8 +930,8 @@ async function refreshAdminMembers() {
 
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const monthAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  // Admins stay in the list but aren't counted as members.
-  const members = adminMembers.filter((m) => !m.isAdmin);
+  // The default admin account stays in the list but isn't counted as a member.
+  const members = adminMembers.filter((m) => !m.isOwnerAccount);
   const totalVisits = members.reduce((sum, m) => sum + (Number(m.visitCount) || 0), 0);
   const activeWeek = members.filter((m) => (m.lastVisitAt || 0) >= weekAgo).length;
   const newMonth = members.filter((m) => (m.createdAt || m.firstVisitAt || 0) >= monthAgo).length;
@@ -960,12 +963,10 @@ function renderAdminMembers() {
       if (sort === "name") return String(a.iracingName || a.email).localeCompare(String(b.iracingName || b.email));
       return (b.lastVisitAt || 0) - (a.lastVisitAt || 0);
     });
-  const memberTotal = adminMembers.filter((m) => !m.isAdmin).length;
-  const adminTotal = adminMembers.length - memberTotal;
-  const shownMembers = rows.filter((m) => !m.isAdmin).length;
+  const memberTotal = adminMembers.filter((m) => !m.isOwnerAccount).length;
+  const shownMembers = rows.filter((m) => !m.isOwnerAccount).length;
   document.getElementById("adminMemberCount").textContent =
-    `${shownMembers} of ${memberTotal} member${memberTotal === 1 ? "" : "s"}`
-    + (adminTotal ? ` · plus ${adminTotal} admin${adminTotal === 1 ? "" : "s"}` : "");
+    `${shownMembers} of ${memberTotal} member${memberTotal === 1 ? "" : "s"}`;
   if (!rows.length) {
     list.innerHTML = `<tr><td colspan="8" class="muted small">${adminMembers.length ? "No members match your search." : "No member accounts yet."}</td></tr>`;
     return;
@@ -1309,7 +1310,7 @@ async function initFirebase() {
       updateAdminAccess();
       if (user) recordMemberVisit(user);
       listenChatReads(user);
-      rsvpChanging = false;
+      rsvpPending = null;
     });
     await auth.authStateReady();
     await loadFromFirestore();
@@ -1971,7 +1972,7 @@ function listenRaceRsvps(race) {
   unsubRsvps = null;
   rsvpRaceKey = key;
   raceRsvps = [];
-  rsvpChanging = false;
+  rsvpPending = null;
   if (!key) return;
   unsubRsvps = onSnapshot(query(collection(db, "raceRsvps"), where("raceId", "==", key)), (snap) => {
     if (key !== rsvpRaceKey) return;
@@ -1997,7 +1998,7 @@ function renderRaceRsvp() {
   box.classList.remove("hidden");
   const canRsvp = isMemberSignedIn();
   const mine = canRsvp ? myRsvpChoice() : null;
-  const showButtons = canRsvp && (!mine || rsvpChanging);
+  if (!canRsvp || rsvpPending === mine) rsvpPending = null;
   const counts = RSVP_CHOICES.map((choice) => ({
     ...choice,
     names: raceRsvps
@@ -2005,39 +2006,52 @@ function renderRaceRsvp() {
       .map((rsvp) => rsvp.name)
       .sort((a, b) => a.localeCompare(b))
   }));
-  const buttons = `<div class="rsvp-buttons">${RSVP_CHOICES.map((choice) => `<button type="button" class="rsvp-btn rsvp-${choice.id}${mine === choice.id ? " chosen" : ""}" data-rsvp="${choice.id}" aria-pressed="${mine === choice.id}"${rsvpSaving ? " disabled" : ""}>${choice.label}</button>`).join("")}</div>`;
-  const totals = `<div class="rsvp-totals">${counts.map((choice) => `<span class="rsvp-total rsvp-${choice.id}${mine === choice.id ? " mine" : ""}"><strong>${choice.names.length}</strong> ${choice.short}</span>`).join("")}</div>`;
-  const anyone = counts.some((choice) => choice.names.length);
-  const who = anyone
-    ? `<details class="rsvp-who"><summary>See who</summary>${counts
+  // Saved choice: full highlight. A first tap on another option: half highlight until tapped again.
+  const buttons = counts.map((choice) => {
+    const state = mine === choice.id ? " chosen" : rsvpPending === choice.id ? " pending" : "";
+    const title = !canRsvp ? "" : rsvpPending === choice.id ? "Tap again to confirm" : "";
+    return `<button type="button" class="rsvp-btn rsvp-${choice.id}${state}" data-rsvp="${choice.id}" aria-pressed="${mine === choice.id}"${title ? ` title="${title}"` : ""}${!canRsvp || rsvpSaving ? " disabled" : ""}>
+        <span class="rsvp-btn-label">${choice.label}</span>
+        <span class="rsvp-btn-count">${choice.names.length}</span>
+      </button>`;
+  }).join("");
+  const who = counts.some((choice) => choice.names.length)
+    ? `<details class="rsvp-who"${rsvpWhoOpen ? " open" : ""}><summary>See who</summary>${counts
       .filter((choice) => choice.names.length)
       .map((choice) => `<p><span class="rsvp-who-label rsvp-${choice.id}">${choice.short}:</span> ${choice.names.map(escapeHtml).join(", ")}</p>`)
       .join("")}</details>`
     : "";
-  let body;
-  if (showButtons) {
-    body = `<p class="rsvp-prompt">Are you racing?</p>${buttons}${mine ? `<button type="button" class="rsvp-link" data-rsvp-cancel>Keep my choice</button>` : ""}`;
-  } else if (mine) {
-    const label = RSVP_CHOICES.find((choice) => choice.id === mine)?.label || mine;
-    body = `<p class="rsvp-prompt">Your answer: <strong class="rsvp-${mine}">${escapeHtml(label)}</strong></p>${totals}${who}<button type="button" class="btn small ghost rsvp-change" data-rsvp-change>Change my choice</button>`;
-  } else {
-    body = `<p class="rsvp-prompt">Who's racing?</p>${totals}${who}<p class="muted small">Sign in with your member account to RSVP.</p>`;
-  }
-  box.innerHTML = body;
+  let prompt;
+  if (!canRsvp) prompt = "Who's racing?";
+  else if (rsvpPending) prompt = `Tap <strong>${escapeHtml(RSVP_CHOICES.find((c) => c.id === rsvpPending).label)}</strong> again to confirm`;
+  else if (mine) prompt = "Your answer is highlighted. Tap another option to change it.";
+  else prompt = "Are you racing? Tap an option, then tap again to confirm.";
+  box.innerHTML = `<p class="rsvp-prompt">${prompt}</p>
+    <div class="rsvp-buttons">${buttons}</div>
+    ${who}
+    ${canRsvp ? "" : `<p class="muted small rsvp-signin">Sign in with your member account to RSVP.</p>`}`;
 }
 
 async function setRaceRsvp(choice) {
   if (!useFirebase || !isMemberSignedIn() || !rsvpRaceKey || rsvpSaving) return;
   if (!RSVP_CHOICES.some((item) => item.id === choice)) return;
-  if (myRsvpChoice() === choice) {
-    rsvpChanging = false;
+  const mine = myRsvpChoice();
+  // Tapping your saved answer cancels a pending change.
+  if (mine === choice) {
+    rsvpPending = null;
+    renderRaceRsvp();
+    return;
+  }
+  // First tap only marks it; the second tap on the same option saves.
+  if (rsvpPending !== choice) {
+    rsvpPending = choice;
     renderRaceRsvp();
     return;
   }
   const rsvp = { raceId: rsvpRaceKey, uid: authUser.uid, name: memberProfile.iracingName, choice, ts: Date.now() };
   const previous = raceRsvps;
   raceRsvps = [...raceRsvps.filter((item) => item.uid !== authUser.uid), rsvp];
-  rsvpChanging = false;
+  rsvpPending = null;
   rsvpSaving = true;
   renderRaceRsvp();
   try {
@@ -2055,18 +2069,13 @@ async function setRaceRsvp(choice) {
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
   const choiceButton = event.target.closest("[data-rsvp]");
-  if (choiceButton) {
-    setRaceRsvp(choiceButton.dataset.rsvp);
-    return;
-  }
-  if (event.target.closest("[data-rsvp-change]")) {
-    rsvpChanging = true;
-    renderRaceRsvp();
-  } else if (event.target.closest("[data-rsvp-cancel]")) {
-    rsvpChanging = false;
-    renderRaceRsvp();
-  }
+  if (choiceButton) setRaceRsvp(choiceButton.dataset.rsvp);
 });
+
+// Keep "See who" open or closed across live updates.
+document.addEventListener("toggle", (event) => {
+  if (event.target instanceof Element && event.target.matches(".rsvp-who")) rsvpWhoOpen = event.target.open;
+}, true);
 
 // @everyone is only highlighted in admins' messages, where it notifies every member.
 function mentionableNames(message = null) {
