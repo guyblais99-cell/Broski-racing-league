@@ -413,6 +413,8 @@ let raceRsvps = [];
 let rsvpRaceKey = null;
 let unsubRsvps = null;
 let rsvpPending = null;
+// Poll id -> option index tapped once and waiting for a second tap to confirm.
+let pollPending = new Map();
 let rsvpWhoOpen = false;
 let rsvpSaving = false;
 
@@ -3652,11 +3654,12 @@ function dailyItemHtml(item, heading) {
       const count = votes.filter((vote) => vote.optionIndex === index).length;
       const percent = total ? Math.round((count / total) * 100) : 0;
       const chosen = index === choice;
-      return `<button type="button" class="daily-poll-option${chosen ? " chosen" : ""}" data-poll-id="${escapeHtml(item.id)}" data-option-index="${index}" aria-pressed="${chosen}">
+      const pending = !chosen && pollPending.get(item.id) === index;
+      return `<button type="button" class="daily-poll-option${chosen ? " chosen" : ""}${pending ? " pending" : ""}" data-poll-id="${escapeHtml(item.id)}" data-option-index="${index}" aria-pressed="${chosen}"${pending ? ' title="Tap again to confirm"' : ""}>
         <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
       </button>`;
     }).join("")}</div>
-    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting! Tap another option to change your vote." : ""}</p>`;
+    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting!" : ""}</p>`;
 }
 
 function pollResultsHtml(poll) {
@@ -3706,8 +3709,24 @@ function renderDailyMessage() {
   card.innerHTML = sections.map((html) => `<section class="daily-item">${html}</section>`).join("");
   card.querySelectorAll(".daily-poll-option").forEach((button) => {
     button.addEventListener("click", async () => {
+      const pollId = button.dataset.pollId;
+      const index = Number(button.dataset.optionIndex);
+      const poll = dailyPolls().find((item) => item.id === pollId);
+      // Like the race RSVP: the first tap marks an option, a second tap on it casts the vote.
+      // Tapping your current vote cancels a pending change.
+      if (!poll || myPollChoice(poll) === index) {
+        pollPending.delete(pollId);
+        renderDailyMessage();
+        return;
+      }
+      if (pollPending.get(pollId) !== index) {
+        pollPending.set(pollId, index);
+        renderDailyMessage();
+        return;
+      }
+      pollPending.delete(pollId);
       try {
-        await castDailyPollVote(button.dataset.pollId, Number(button.dataset.optionIndex));
+        await castDailyPollVote(pollId, index);
       } catch (error) {
         alert(`Could not save your vote: ${error.message}`);
       }
