@@ -927,12 +927,14 @@ async function refreshAdminMembers() {
 
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const monthAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  const totalVisits = adminMembers.reduce((sum, m) => sum + (Number(m.visitCount) || 0), 0);
-  const activeWeek = adminMembers.filter((m) => (m.lastVisitAt || 0) >= weekAgo).length;
-  const newMonth = adminMembers.filter((m) => (m.createdAt || m.firstVisitAt || 0) >= monthAgo).length;
+  // Admins stay in the list but aren't counted as members.
+  const members = adminMembers.filter((m) => !m.isAdmin);
+  const totalVisits = members.reduce((sum, m) => sum + (Number(m.visitCount) || 0), 0);
+  const activeWeek = members.filter((m) => (m.lastVisitAt || 0) >= weekAgo).length;
+  const newMonth = members.filter((m) => (m.createdAt || m.firstVisitAt || 0) >= monthAgo).length;
   const visitorCount = visitorSnap?.exists() ? Number(visitorSnap.data().count) || 0 : 0;
   const tiles = [
-    ["Member accounts", adminMembers.length],
+    ["Member accounts", members.length],
     ["Active last 7 days", activeWeek],
     ["New last 30 days", newMonth],
     ["Member visits", totalVisits],
@@ -958,8 +960,12 @@ function renderAdminMembers() {
       if (sort === "name") return String(a.iracingName || a.email).localeCompare(String(b.iracingName || b.email));
       return (b.lastVisitAt || 0) - (a.lastVisitAt || 0);
     });
+  const memberTotal = adminMembers.filter((m) => !m.isAdmin).length;
+  const adminTotal = adminMembers.length - memberTotal;
+  const shownMembers = rows.filter((m) => !m.isAdmin).length;
   document.getElementById("adminMemberCount").textContent =
-    `${rows.length} of ${adminMembers.length} member${adminMembers.length === 1 ? "" : "s"}`;
+    `${shownMembers} of ${memberTotal} member${memberTotal === 1 ? "" : "s"}`
+    + (adminTotal ? ` · plus ${adminTotal} admin${adminTotal === 1 ? "" : "s"}` : "");
   if (!rows.length) {
     list.innerHTML = `<tr><td colspan="8" class="muted small">${adminMembers.length ? "No members match your search." : "No member accounts yet."}</td></tr>`;
     return;
