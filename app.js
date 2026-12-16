@@ -2009,9 +2009,9 @@ function renderRaceRsvp() {
   // Saved choice: full highlight. A first tap on another option: half highlight until tapped again.
   const buttons = counts.map((choice) => {
     const state = mine === choice.id ? " chosen" : rsvpPending === choice.id ? " pending" : "";
-    const title = !canRsvp ? "" : rsvpPending === choice.id ? "Tap again to confirm" : "";
-    return `<button type="button" class="rsvp-btn rsvp-${choice.id}${state}" data-rsvp="${choice.id}" aria-pressed="${mine === choice.id}"${title ? ` title="${title}"` : ""}${!canRsvp || rsvpSaving ? " disabled" : ""}>
-        <span class="rsvp-btn-label">${choice.label}</span>
+    const title = rsvpPending === choice.id ? `${choice.label}: tap again to confirm` : choice.label;
+    return `<button type="button" class="rsvp-btn rsvp-${choice.id}${state}" data-rsvp="${choice.id}" aria-pressed="${mine === choice.id}" title="${escapeHtml(title)}" aria-label="${escapeHtml(`${choice.label}, ${choice.names.length}`)}"${!canRsvp || rsvpSaving ? " disabled" : ""}>
+        <span class="rsvp-btn-label">${choice.short}</span>
         <span class="rsvp-btn-count">${choice.names.length}</span>
       </button>`;
   }).join("");
@@ -2021,13 +2021,7 @@ function renderRaceRsvp() {
       .map((choice) => `<p><span class="rsvp-who-label rsvp-${choice.id}">${choice.short}:</span> ${choice.names.map(escapeHtml).join(", ")}</p>`)
       .join("")}</details>`
     : "";
-  let prompt;
-  if (!canRsvp) prompt = "Who's racing?";
-  else if (rsvpPending) prompt = `Tap <strong>${escapeHtml(RSVP_CHOICES.find((c) => c.id === rsvpPending).label)}</strong> again to confirm`;
-  else if (mine) prompt = "Your answer is highlighted. Tap another option to change it.";
-  else prompt = "Are you racing? Tap an option, then tap again to confirm.";
-  box.innerHTML = `<p class="rsvp-prompt">${prompt}</p>
-    <div class="rsvp-buttons">${buttons}</div>
+  box.innerHTML = `<div class="rsvp-buttons">${buttons}</div>
     ${who}
     ${canRsvp ? "" : `<p class="muted small rsvp-signin">Sign in with your member account to RSVP.</p>`}`;
 }

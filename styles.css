@@ -4169,12 +4169,6 @@ input[readonly] {
   border-top: 1px solid var(--border);
 }
 
-.rsvp-prompt {
-  margin: 0 0 0.55rem;
-  font-size: 0.88rem;
-  color: var(--muted);
-}
-
 .rsvp-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -4187,9 +4181,10 @@ input[readonly] {
   flex: 1 1 0;
   flex-direction: column;
   align-items: center;
+  justify-content: space-between;
   gap: 0.1rem;
   min-width: 0;
-  padding: 0.45rem 0.4rem;
+  padding: 0.45rem 0.3rem;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg-elevated);
@@ -4208,6 +4203,7 @@ input[readonly] {
 
 .rsvp-btn-label {
   text-align: center;
+  white-space: nowrap;
 }
 
 .rsvp-btn-count {
@@ -4246,10 +4242,6 @@ input[readonly] {
 
 .rsvp-btn.chosen .rsvp-btn-count {
   color: rgb(var(--rsvp-color));
-}
-
-.rsvp-prompt strong {
-  color: var(--text);
 }
 
 .rsvp-who-label.rsvp-yes {
