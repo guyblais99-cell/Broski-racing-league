@@ -226,9 +226,17 @@ service cloud.firestore {
       allow update, delete: if isBroskiAdmin();
     }
 
-    // Chat pictures admins saved for the home page banner.
+    // Chat pictures admins saved for the home page banner. Anyone may open one (the gallery's
+    // full-size view), but only admins can list them all or change them.
     match /featuredLiveries/{doc} {
-      allow read, write: if isBroskiAdmin();
+      allow get: if true;
+      allow list, write: if isBroskiAdmin();
+    }
+
+    // Livery Gallery on the AI Livery Studio page: a name and small preview per featured livery.
+    match /liveryGallery/{doc} {
+      allow read: if true;
+      allow write: if isBroskiAdmin();
     }
 
     // A reply keeps a short copy of the message it answers.

@@ -719,6 +719,11 @@ main {
   font-family: inherit;
 }
 
+/* .btn sets display, which would otherwise override the hidden attribute. */
+.btn[hidden] {
+  display: none;
+}
+
 .btn.primary {
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: #fff;
@@ -4333,4 +4338,58 @@ input[readonly] {
 
 .driver-about-toggle:hover {
   text-decoration: underline;
+}
+
+/* ---------- Livery Gallery ---------- */
+.livery-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.livery-gallery-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: 0.15s ease;
+}
+
+.livery-gallery-item:hover,
+.livery-gallery-item:focus-visible {
+  border-color: var(--accent-2);
+  transform: translateY(-2px);
+}
+
+.livery-gallery-item img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: #0b0e14;
+}
+
+.livery-gallery-name {
+  padding: 0.5rem 0.65rem;
+  overflow: hidden;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 520px) {
+  .livery-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
 }

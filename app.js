@@ -2331,7 +2331,11 @@ async function saveFeaturedLivery(message) {
     savedAt: Date.now()
   };
   if (useFirebase) {
-    await setDoc(doc(db, "featuredLiveries", message.id), entry);
+    // The public gallery gets a small copy (preview only); the full picture stays in featuredLiveries.
+    const batch = writeBatch(db);
+    batch.set(doc(db, "featuredLiveries", message.id), entry);
+    batch.set(doc(db, "liveryGallery", message.id), galleryEntryFor(entry));
+    await batch.commit();
   } else {
     const list = readLocalFeaturedLiveries().filter((item) => item.id !== message.id);
     list.push({ id: message.id, ...entry });
@@ -2339,6 +2343,8 @@ async function saveFeaturedLivery(message) {
   }
   featuredLiveries = [{ id: message.id, ...entry }, ...featuredLiveries.filter((item) => item.id !== message.id)];
   renderFeaturedLiveries();
+  liveryGallery = [{ id: message.id, ...galleryEntryFor(entry) }, ...liveryGallery.filter((item) => item.id !== message.id)];
+  renderLiveryGallery();
 }
 
 async function refreshFeaturedLiveries() {
@@ -2356,6 +2362,7 @@ async function refreshFeaturedLiveries() {
       .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
     featuredLiveriesLoaded = true;
     renderFeaturedLiveries();
+    await syncLiveryGallery();
   } catch (error) {
     console.error("Could not load featured liveries", error);
     status.textContent = `Could not load featured liveries: ${error.message || String(error)}`;
@@ -2405,16 +2412,149 @@ async function removeFeaturedLivery(id) {
   if (!item || !confirm(`Remove ${item.name || "this"} livery from Featured Liveries?`)) return;
   const status = document.getElementById("featuredLiveryStatus");
   try {
-    if (useFirebase) await deleteDoc(doc(db, "featuredLiveries", id));
-    else localStorage.setItem(FEATURED_LIVERY_LOCAL_KEY, JSON.stringify(readLocalFeaturedLiveries().filter((entry) => entry.id !== id)));
+    if (useFirebase) {
+      const batch = writeBatch(db);
+      batch.delete(doc(db, "featuredLiveries", id));
+      batch.delete(doc(db, "liveryGallery", id));
+      await batch.commit();
+    } else {
+      localStorage.setItem(FEATURED_LIVERY_LOCAL_KEY, JSON.stringify(readLocalFeaturedLiveries().filter((entry) => entry.id !== id)));
+    }
     featuredLiveries = featuredLiveries.filter((entry) => entry.id !== id);
     renderFeaturedLiveries();
+    liveryGallery = liveryGallery.filter((entry) => entry.id !== id);
+    renderLiveryGallery();
     status.textContent = "Removed. The home banner stays as it is until you post another.";
   } catch (error) {
     console.error("Could not remove the featured livery", error);
     status.textContent = `Could not remove: ${error.message || String(error)}`;
   }
 }
+
+// ---------- Livery Gallery (AI Livery Studio page) ----------
+// Every featured livery shows in a public gallery. liveryGallery/{id} holds the name and a small
+// preview; the full picture is read from featuredLiveries/{id} only when someone opens it.
+let liveryGallery = [];
+let liveryGalleryLoadedAt = 0;
+let liveryGalleryLoaded = false;
+let liveryGallerySynced = false;
+let liveryGalleryError = false;
+let galleryViewingId = null;
+
+function galleryEntryFor(item) {
+  return {
+    name: String(item.name || "").slice(0, 60),
+    thumb: isJpegDataUrl(item.thumb) ? item.thumb : item.dataUrl,
+    savedAt: Number(item.savedAt) || Date.now()
+  };
+}
+
+async function loadLiveryGallery(force = false) {
+  if (!force && Date.now() - liveryGalleryLoadedAt < 120000) return;
+  liveryGalleryLoadedAt = Date.now();
+  try {
+    if (useFirebase) {
+      const snap = await getDocs(collection(db, "liveryGallery"));
+      liveryGallery = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } else {
+      liveryGallery = readLocalFeaturedLiveries().map((item) => ({ id: item.id, ...galleryEntryFor(item) }));
+    }
+    liveryGallery = liveryGallery
+      .filter((item) => isJpegDataUrl(item.thumb))
+      .sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    liveryGalleryLoaded = true;
+    liveryGalleryError = false;
+  } catch (error) {
+    liveryGalleryLoadedAt = 0;
+    liveryGalleryError = true;
+    console.error("Could not load the livery gallery", error);
+  }
+  renderLiveryGallery();
+  // Admins bring the gallery in line with Featured liveries once a visit (covers liveries saved before the gallery existed).
+  if (useFirebase && isFirebaseAdmin() && !liveryGallerySynced) refreshFeaturedLiveries();
+}
+
+// Adds featured liveries missing from the gallery and drops gallery entries no longer featured.
+async function syncLiveryGallery() {
+  if (!useFirebase || !isFirebaseAdmin() || !featuredLiveriesLoaded) return;
+  try {
+    const snap = await getDocs(collection(db, "liveryGallery"));
+    const galleryIds = new Set(snap.docs.map((d) => d.id));
+    const featuredIds = new Set(featuredLiveries.map((item) => item.id));
+    const batch = writeBatch(db);
+    let changes = 0;
+    featuredLiveries.forEach((item) => {
+      if (galleryIds.has(item.id)) return;
+      batch.set(doc(db, "liveryGallery", item.id), galleryEntryFor(item));
+      changes += 1;
+    });
+    galleryIds.forEach((id) => {
+      if (featuredIds.has(id)) return;
+      batch.delete(doc(db, "liveryGallery", id));
+      changes += 1;
+    });
+    if (changes) await batch.commit();
+    liveryGallerySynced = true;
+    if (changes) await loadLiveryGallery(true);
+  } catch (error) {
+    console.error("Could not update the livery gallery", error);
+  }
+}
+
+function renderLiveryGallery() {
+  const grid = document.getElementById("liveryGallery");
+  if (!grid) return;
+  if (!liveryGallery.length) {
+    const note = liveryGalleryError && !liveryGalleryLoaded
+      ? "The gallery couldn't be loaded. Try again in a moment."
+      : liveryGalleryLoaded ? "No liveries yet. Check back soon." : "Loading…";
+    grid.innerHTML = `<p class="muted small">${note}</p>`;
+    return;
+  }
+  grid.innerHTML = liveryGallery.map((item) => `<button type="button" class="livery-gallery-item" data-gallery-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(`${item.name || "Driver"}'s livery`)}">
+      <img src="${item.thumb}" alt="" loading="lazy" />
+      <span class="livery-gallery-name">${escapeHtml(item.name || "Unknown")}</span>
+    </button>`).join("");
+}
+
+async function openGalleryLivery(id) {
+  const item = liveryGallery.find((entry) => entry.id === id);
+  if (!item) return;
+  imageViewerMessage = null;
+  galleryViewingId = id;
+  const dialog = document.getElementById("imageViewer");
+  const img = document.getElementById("imageViewerImg");
+  const status = document.getElementById("imageViewerStatus");
+  img.src = item.thumb;
+  img.alt = `${item.name || "Driver"}'s livery`;
+  img.classList.add("loading");
+  document.getElementById("imageViewerName").textContent = item.name || "Unknown";
+  document.getElementById("imageViewerDate").textContent = item.savedAt ? new Date(item.savedAt).toLocaleDateString() : "";
+  document.getElementById("imageViewerSaveBtn").hidden = true;
+  status.textContent = "";
+  if (!dialog.open) dialog.showModal();
+  try {
+    let full = "";
+    if (useFirebase) {
+      const snap = await getDoc(doc(db, "featuredLiveries", id));
+      full = snap.exists() ? snap.data().dataUrl : "";
+    } else {
+      full = readLocalFeaturedLiveries().find((entry) => entry.id === id)?.dataUrl || "";
+    }
+    if (galleryViewingId !== id) return;
+    if (isJpegDataUrl(full)) img.src = full;
+  } catch (error) {
+    console.error("Could not load the full livery", error);
+    if (galleryViewingId === id) status.textContent = "Showing a smaller copy: the full picture could not be loaded.";
+  } finally {
+    if (galleryViewingId === id) img.classList.remove("loading");
+  }
+}
+
+document.getElementById("liveryGallery").addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-gallery-id]") : null;
+  if (button) openGalleryLivery(button.dataset.galleryId);
+});
 
 function getResultPoints(result, scale = defaultData.pointsScale) {
   const officialPoints = result.iracingChampPoints ?? result.iracingLeaguePoints;
@@ -2722,6 +2862,7 @@ function showSection(id, addHistoryEntry = false) {
   }
   if (id === "settings") renderSettingsLink();
   if (id === "drivers" || id === "settings") loadDriverProfiles();
+  if (id === "livery") loadLiveryGallery();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -6065,6 +6206,7 @@ document.getElementById("imageViewer").addEventListener("click", (event) => {
 });
 document.getElementById("imageViewer").addEventListener("close", () => {
   imageViewerMessage = null;
+  galleryViewingId = null;
 });
 
 document.getElementById("imageViewerSaveBtn").addEventListener("click", async () => {
