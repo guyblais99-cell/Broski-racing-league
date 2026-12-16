@@ -1,4 +1,4 @@
-const CACHE_NAME = "broski-racing-shell-v99";
+const CACHE_NAME = "broski-racing-shell-v100";
 const APP_SHELL = [
   "./",
   "./index.html",
