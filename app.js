@@ -2431,7 +2431,7 @@ async function removeFeaturedLivery(id) {
   }
 }
 
-// ---------- Livery Gallery (AI Livery Studio page) ----------
+// ---------- Gallery page (featured liveries) ----------
 // Every featured livery shows in a public gallery. liveryGallery/{id} holds the name and a small
 // preview; the full picture is read from featuredLiveries/{id} only when someone opens it.
 let liveryGallery = [];
