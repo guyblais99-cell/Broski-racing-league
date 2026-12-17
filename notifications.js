@@ -4,11 +4,14 @@
 // Settings are kept per device, since notification permission is per browser too.
 
 const STORE_KEY = "broski_notifications_v1";
+// Newest member join time this device has already seen.
+const MEMBERS_SEEN_KEY = "broski_members_seen_v1";
 const DEFAULTS = {
   enabled: false,
   chat: "mentions", // "all" | "mentions" | "off"
   daily: true,
   results: true,
+  members: true,
   preview: true,
   quiet: false,
   quietFrom: "22:00",
@@ -202,6 +205,39 @@ export function createNotifications(api) {
     });
   }
 
+  // Members who joined since this device last checked. The first check on a device only sets the baseline.
+  function onMembers(members, myUid) {
+    let seen = null;
+    try {
+      seen = Number(localStorage.getItem(MEMBERS_SEEN_KEY)) || null;
+    } catch {
+      // No storage: nothing to compare against.
+    }
+    // Sign-in still settling: check again on the next refresh rather than lose the news.
+    if (S.enabled && !api.isMember()) return;
+    const newest = Math.max(0, ...members.map((m) => Number(m.createdAt) || 0));
+    if (!newest) return;
+    if (newest > (seen || 0)) {
+      try {
+        localStorage.setItem(MEMBERS_SEEN_KEY, String(newest));
+      } catch {
+        // Will announce again next time.
+      }
+    }
+    if (!seen || !S.members) return;
+    const joined = members
+      .filter((m) => (Number(m.createdAt) || 0) > seen && m.uid !== myUid && m.name)
+      .sort((a, b) => a.createdAt - b.createdAt);
+    if (!joined.length) return;
+    const names = joined.map((m) => m.name);
+    deliver({
+      title: joined.length === 1 ? "New member joined" : `${joined.length} new members joined`,
+      body: names.length > 4 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", "),
+      section: "drivers",
+      tag: "members"
+    });
+  }
+
   // ---------- settings tab ----------
   function statusText() {
     if (!supported) {
@@ -223,6 +259,7 @@ export function createNotifications(api) {
     $("notifyChat").value = S.chat;
     $("notifyDaily").checked = S.daily;
     $("notifyResults").checked = S.results;
+    $("notifyMembers").checked = S.members;
     $("notifyPreview").checked = S.preview;
     $("notifyQuiet").checked = S.quiet;
     $("notifyQuietFrom").value = S.quietFrom;
@@ -264,6 +301,7 @@ export function createNotifications(api) {
     bind("notifyChat", "chat", "value");
     bind("notifyDaily", "daily");
     bind("notifyResults", "results");
+    bind("notifyMembers", "members");
     bind("notifyPreview", "preview");
     bind("notifyQuiet", "quiet");
     bind("notifyQuietFrom", "quietFrom", "value");
@@ -282,5 +320,5 @@ export function createNotifications(api) {
 
   init();
 
-  return { onChatMessage, onDailyMessage, onResults, render };
+  return { onChatMessage, onDailyMessage, onResults, onMembers, render };
 }

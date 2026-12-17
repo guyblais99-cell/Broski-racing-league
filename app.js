@@ -1761,6 +1761,10 @@ async function loadMemberNames(force = false) {
   memberNamesLoadedAt = Date.now();
   try {
     const snap = await getDocs(collection(db, "users"));
+    notifier?.onMembers(
+      snap.docs.map((d) => ({ uid: d.id, name: cleanIracingName(d.data().iracingName), createdAt: d.data().createdAt })),
+      authUser?.uid
+    );
     memberNames = snap.docs
       .map((d) => cleanIracingName(d.data().iracingName))
       .filter(Boolean)
