@@ -4631,3 +4631,37 @@ input[readonly] {
   color: var(--success);
   font-weight: 700;
 }
+
+/* ---------- About page ---------- */
+.about-card {
+  max-width: 760px;
+  margin-bottom: 1.5rem;
+}
+
+.about-card p:last-child {
+  margin-bottom: 0;
+}
+
+.about-editor-card {
+  max-width: 760px;
+}
+
+.about-editor-list {
+  display: grid;
+  gap: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.about-editor-item {
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.about-editor-item .btn-row {
+  margin-top: 0.25rem;
+}
+
+.about-editor-card .btn-row + .btn-row {
+  margin-top: 1rem;
+}

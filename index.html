@@ -617,17 +617,9 @@
 
     <section id="about" class="section">
       <div class="section-head">
-        <h1>About Broski Racing League</h1>
+        <h1 id="aboutTitle">About Broski Racing League</h1>
       </div>
-      <div class="card">
-        <h2>Clean racing. Hard competition. Good people.</h2>
-        <p class="muted">Broski Racing League is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required.</p>
-      </div>
-      <div class="card home-results-info">
-        <h2>How results work</h2>
-        <p class="muted">After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site.</p>
-        <p class="muted small">Future option: authenticated server-side pull from the iRacing Data API once credentials and a small backend are in place.</p>
-      </div>
+      <div id="aboutSections"></div>
     </section>
 
     <!-- ADMIN -->
@@ -686,6 +678,7 @@
           <button type="button" class="admin-tab" data-admin-tab="community">Community</button>
           <button type="button" class="admin-tab" data-admin-tab="members">Members</button>
           <button type="button" class="admin-tab" data-admin-tab="intro">Intro video</button>
+          <button type="button" class="admin-tab" data-admin-tab="about">About page</button>
           <button type="button" class="admin-tab" data-admin-tab="settings">League &amp; data</button>
         </nav>
 
@@ -1122,6 +1115,22 @@
               <h3>Timing (seconds)</h3>
               <div class="intro-timing" id="introTiming"></div>
             </div>
+          </div>
+        </div>
+
+        <div class="admin-tab-panel" data-admin-panel="about">
+          <div class="card about-editor-card">
+            <h3>About page</h3>
+            <p class="muted small">Each section shows as its own card on the About tab. Leave a blank line between paragraphs.</p>
+            <div class="about-editor-list" id="aboutEditorList"></div>
+            <div class="btn-row">
+              <button type="button" class="btn ghost small" id="addAboutSectionBtn">Add section</button>
+              <button type="button" class="btn ghost small" id="resetAboutBtn">Restore default text</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn primary" id="saveAboutBtn">Save About page</button>
+            </div>
+            <p class="muted small" id="aboutStatus" role="status" aria-live="polite"></p>
           </div>
         </div>
 

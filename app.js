@@ -282,6 +282,16 @@ const defaultData = {
     }
   ],
   hubTopics: ["General", "Race Weekend", "Technical Help", "League Updates"],
+  aboutSections: [
+    {
+      heading: "Clean racing. Hard competition. Good people.",
+      body: "Broski Racing League is a structured iRacing league focused on fair racing, clear schedules, and transparent results. No Discord required."
+    },
+    {
+      heading: "How results work",
+      body: "After each event the admin uploads the iRacing results JSON (or pastes cleaned data). Standings and race results update automatically. No live API keys required on the public site."
+    }
+  ],
   protests: [],
   dailyMessage: null,
   dailyVotes: [],
@@ -526,6 +536,7 @@ function activateSeason(season) {
 }
 
 function ensureSeasonModel() {
+  data.aboutSections = normalizeAboutSections(data.aboutSections);
   data.hubTopics = Array.isArray(data.hubTopics) && data.hubTopics.length
     ? data.hubTopics.filter((topic) => typeof topic === "string" && topic.trim()).map((topic) => topic.trim())
     : structuredClone(defaultData.hubTopics);
@@ -1393,6 +1404,7 @@ async function loadFromFirestore() {
   data.hubTopics = Array.isArray(settings.hubTopics) && settings.hubTopics.length
     ? settings.hubTopics
     : structuredClone(defaultData.hubTopics);
+  data.aboutSections = normalizeAboutSections(settings.aboutSections);
 
   const schedSnap = await getDocs(collection(db, "schedule"));
   data.schedule = [];
@@ -1605,6 +1617,7 @@ async function saveSettings() {
         pointsScale: data.pointsScale,
         drops: data.drops,
         hubTopics: data.hubTopics,
+        aboutSections: normalizeAboutSections(data.aboutSections),
         activeSeasonId: data.activeSeasonId
       },
       { merge: true }
@@ -4446,6 +4459,7 @@ function fillAdminForms() {
   document.getElementById("dailyPollOptions").value = data.dailyMessage?.options?.join("\n") || "";
   document.getElementById("dailyPollOptionsRow").classList.toggle("hidden", !data.dailyMessage?.isPoll);
   renderAdminTopics();
+  renderAboutEditor();
   renderAdminDailyPosts();
   renderAdminDailyPollResults();
   document.getElementById("seasonFirstRaceDate").value = season?.firstRaceDate || "";
@@ -4860,6 +4874,134 @@ async function deleteChatMessages(ids) {
   renderAdminMessages();
 }
 
+// ---------- About page ----------
+const ABOUT_LIMITS = { sections: 12, heading: 120, body: 4000 };
+
+// Saved sections, trimmed and capped; none saved (or all blank) means the built-in text.
+function normalizeAboutSections(sections) {
+  if (!Array.isArray(sections)) return structuredClone(defaultData.aboutSections);
+  const clean = sections
+    .map((section) => ({
+      heading: String(section?.heading || "").trim().slice(0, ABOUT_LIMITS.heading),
+      body: String(section?.body || "").replace(/\r\n?/g, "\n").trim().slice(0, ABOUT_LIMITS.body)
+    }))
+    .filter((section) => section.heading || section.body)
+    .slice(0, ABOUT_LIMITS.sections);
+  return clean.length ? clean : structuredClone(defaultData.aboutSections);
+}
+
+function aboutParagraphsHtml(body) {
+  return body.split(/\n\s*\n/).map((para) => para.trim()).filter(Boolean)
+    .map((para) => `<p class="muted">${escapeHtml(para).replace(/\n/g, "<br />")}</p>`)
+    .join("");
+}
+
+function renderAbout() {
+  const title = document.getElementById("aboutTitle");
+  if (title) title.textContent = `About ${data.leagueName || defaultData.leagueName}`;
+  const host = document.getElementById("aboutSections");
+  if (!host) return;
+  host.innerHTML = normalizeAboutSections(data.aboutSections).map((section) => `<div class="card about-card">
+      ${section.heading ? `<h2>${escapeHtml(section.heading)}</h2>` : ""}
+      ${aboutParagraphsHtml(section.body)}
+    </div>`).join("");
+}
+
+// The editor keeps its own draft so typing isn't lost when the page re-renders; Save publishes it.
+let aboutDraft = null;
+let aboutDirty = false;
+
+function markAboutDirty() {
+  aboutDirty = true;
+  document.getElementById("aboutStatus").textContent = "Unsaved changes.";
+}
+
+function renderAboutEditor({ force = false } = {}) {
+  const list = document.getElementById("aboutEditorList");
+  if (!list) return;
+  // Without local edits, follow the saved text (it may load or change after the editor first draws).
+  if (!aboutDirty) aboutDraft = structuredClone(normalizeAboutSections(data.aboutSections));
+  else if (!force && list.contains(document.activeElement)) return;
+  list.innerHTML = aboutDraft.map((section, index) => `<div class="about-editor-item" data-about-index="${index}">
+      <div class="form-row">
+        <label for="aboutHeading${index}">Heading</label>
+        <input type="text" id="aboutHeading${index}" data-about-field="heading" maxlength="${ABOUT_LIMITS.heading}" value="${escapeHtml(section.heading)}" />
+      </div>
+      <div class="form-row">
+        <label for="aboutBody${index}">Text</label>
+        <textarea id="aboutBody${index}" data-about-field="body" rows="5" maxlength="${ABOUT_LIMITS.body}">${escapeHtml(section.body)}</textarea>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn ghost small" data-about-move="-1" ${index === 0 ? "disabled" : ""}>Move up</button>
+        <button type="button" class="btn ghost small" data-about-move="1" ${index === aboutDraft.length - 1 ? "disabled" : ""}>Move down</button>
+        <button type="button" class="btn danger small" data-about-remove ${aboutDraft.length <= 1 ? "disabled" : ""}>Remove</button>
+      </div>
+    </div>`).join("");
+  document.getElementById("addAboutSectionBtn").disabled = aboutDraft.length >= ABOUT_LIMITS.sections;
+}
+
+document.getElementById("aboutEditorList").addEventListener("input", (event) => {
+  const field = event.target.dataset.aboutField;
+  const index = Number(event.target.closest("[data-about-index]")?.dataset.aboutIndex);
+  if (!field || !aboutDraft?.[index]) return;
+  aboutDraft[index][field] = event.target.value;
+  markAboutDirty();
+});
+
+document.getElementById("aboutEditorList").addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  const index = Number(event.target.closest("[data-about-index]")?.dataset.aboutIndex);
+  if (!button || !aboutDraft?.[index]) return;
+  if (button.hasAttribute("data-about-remove")) {
+    const section = aboutDraft[index];
+    if ((section.heading.trim() || section.body.trim()) && !confirm(`Remove the section "${section.heading.trim() || "Untitled"}"?`)) return;
+    aboutDraft.splice(index, 1);
+  } else if (button.dataset.aboutMove) {
+    const target = index + Number(button.dataset.aboutMove);
+    if (target < 0 || target >= aboutDraft.length) return;
+    [aboutDraft[index], aboutDraft[target]] = [aboutDraft[target], aboutDraft[index]];
+  } else return;
+  markAboutDirty();
+  renderAboutEditor({ force: true });
+});
+
+document.getElementById("addAboutSectionBtn").addEventListener("click", () => {
+  if (!aboutDraft || aboutDraft.length >= ABOUT_LIMITS.sections) return;
+  aboutDraft.push({ heading: "", body: "" });
+  markAboutDirty();
+  renderAboutEditor({ force: true });
+  document.getElementById(`aboutHeading${aboutDraft.length - 1}`)?.focus();
+});
+
+document.getElementById("resetAboutBtn").addEventListener("click", () => {
+  if (!confirm("Replace the text below with the original About page? Nothing is saved until you press Save.")) return;
+  aboutDraft = structuredClone(defaultData.aboutSections);
+  markAboutDirty();
+  renderAboutEditor({ force: true });
+});
+
+document.getElementById("saveAboutBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const status = document.getElementById("aboutStatus");
+  if (!aboutDraft?.some((section) => section.heading.trim() || section.body.trim())) {
+    return alert("Add some text to at least one section.");
+  }
+  const previous = data.aboutSections;
+  data.aboutSections = normalizeAboutSections(aboutDraft);
+  status.textContent = "Saving…";
+  try {
+    await saveSettings();
+    aboutDirty = false;
+    status.textContent = "About page saved.";
+  } catch (error) {
+    data.aboutSections = previous;
+    console.error("Could not save About page", error);
+    status.textContent = `Could not save: ${error.message || String(error)}`;
+  }
+  renderAbout();
+  renderAboutEditor({ force: true });
+});
+
 function renderAdminTopics() {
   const list = document.getElementById("adminTopicList");
   if (!list) return;
@@ -5016,6 +5158,7 @@ function renderLiveryStudioLink() {
 
 function refreshAll() {
   renderLiveryStudioLink();
+  renderAbout();
   introVideo?.refresh();
   renderHome();
   renderPodiumAndHomeStandings();
@@ -6517,6 +6660,7 @@ document.getElementById("importDataFile").addEventListener("change", async (e) =
       }
       data.leagueName = imported.leagueName || data.leagueName;
       data.liveryStudioUrl = imported.liveryStudioUrl ?? data.liveryStudioUrl;
+      if (Array.isArray(imported.aboutSections)) data.aboutSections = normalizeAboutSections(imported.aboutSections);
       data.seasonLabel = imported.seasonLabel || data.seasonLabel;
       data.pointsScale = imported.pointsScale || data.pointsScale;
       data.drops = imported.drops ?? data.drops;
