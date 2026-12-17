@@ -1319,6 +1319,8 @@ async function initFirebase() {
         await Promise.all([loadMemberProfile(user), loadAdminListing(user)]);
       }
       updateAdminAccess();
+      // Poll buttons depend on who's signed in.
+      renderDailyMessage();
       if (user) recordMemberVisit(user);
       listenChatReads(user);
       rsvpPending = null;
@@ -1641,7 +1643,10 @@ async function saveResults(roundId, entries, season) {
   await saveAdminSeason(season);
 }
 
+// Online, a vote belongs to the signed-in account (members and admins only); null for visitors.
+// Offline (local data), a random id kept on this device.
 function getVoterId() {
+  if (useFirebase) return canUseSettings() ? authUser.uid : null;
   let voterId = localStorage.getItem("broski_poll_voter");
   if (!voterId) {
     const bytes = new Uint8Array(16);
@@ -2518,6 +2523,7 @@ async function castDailyPollVote(pollId, optionIndex) {
   const poll = dailyPolls().find((item) => item.id === pollId);
   if (!poll?.isPoll || poll.results || !Number.isInteger(optionIndex) || !poll.options?.[optionIndex]) return;
   const voterId = getVoterId();
+  if (!voterId) return;
   // Picking the option you already voted for does nothing; picking another one changes your vote.
   if (myPollChoice(poll) === optionIndex) return;
   const vote = { pollId: poll.id, optionIndex, voterId, ts: Date.now() };
@@ -2530,7 +2536,7 @@ async function castDailyPollVote(pollId, optionIndex) {
     data.dailyVotes.push(vote);
     saveLocal();
   }
-  localStorage.setItem(`broski_poll_voted_${poll.id}`, String(optionIndex));
+  localStorage.setItem(pollChoiceKey(poll.id, voterId), String(optionIndex));
   renderDailyMessage();
   renderAdminDailyPosts();
 }
@@ -4096,7 +4102,8 @@ function dailyItemHtml(item, heading) {
   const pollVotes = (data.dailyVotes || []).filter((vote) => vote.pollId === item.id);
   const votes = pollVotes.filter((vote) => vote.optionIndex < (item.options || []).length);
   const choice = myPollChoice(item);
-  const voted = choice !== null || localStorage.getItem(`broski_poll_voted_${item.id}`) !== null;
+  const voted = choice !== null;
+  const canVote = getVoterId() !== null;
   const total = votes.length;
   return `<div class="daily-message-heading">${heading}</div>
     <p class="daily-message-text">${escapeHtml(item.text)}</p>
@@ -4105,11 +4112,11 @@ function dailyItemHtml(item, heading) {
       const percent = total ? Math.round((count / total) * 100) : 0;
       const chosen = index === choice;
       const pending = !chosen && pollPending.get(item.id) === index;
-      return `<button type="button" class="daily-poll-option${chosen ? " chosen" : ""}${pending ? " pending" : ""}" data-poll-id="${escapeHtml(item.id)}" data-option-index="${index}" aria-pressed="${chosen}"${pending ? ' title="Tap again to confirm"' : ""}>
+      return `<button type="button" class="daily-poll-option${chosen ? " chosen" : ""}${pending ? " pending" : ""}" data-poll-id="${escapeHtml(item.id)}" data-option-index="${index}" aria-pressed="${chosen}"${pending ? ' title="Tap again to confirm"' : ""}${canVote ? "" : " disabled"}>
         <span>${escapeHtml(option)}</span><strong>${count} · ${percent}%</strong>
       </button>`;
     }).join("")}</div>
-    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting!" : ""}</p>`;
+    <p class="muted small daily-poll-total">${total} ${total === 1 ? "vote" : "votes"}${voted ? " · Thanks for voting!" : canVote ? "" : " · Members only"}</p>`;
 }
 
 function pollResultsHtml(poll) {
@@ -4131,13 +4138,18 @@ function pollResultsHtml(poll) {
 
 // The option index this member voted for in a poll, or null. Falls back to the choice saved on this
 // device while the votes are still loading (older saves only stored "1", which says nothing about the option).
+function pollChoiceKey(pollId, voterId) {
+  return `broski_poll_vote_${pollId}_${voterId}`;
+}
+
 function myPollChoice(poll) {
   const voterId = getVoterId();
+  if (!voterId) return null;
   const mine = (data.dailyVotes || []).find((vote) => vote.pollId === poll.id && vote.voterId === voterId);
   const optionCount = (poll.options || []).length;
   if (mine) return mine.optionIndex < optionCount ? mine.optionIndex : null;
-  const saved = localStorage.getItem(`broski_poll_voted_${poll.id}`);
-  const index = saved === null || saved === "1" ? NaN : Number(saved);
+  const saved = localStorage.getItem(pollChoiceKey(poll.id, voterId));
+  const index = saved === null ? NaN : Number(saved);
   return Number.isInteger(index) && index < optionCount ? index : null;
 }
 

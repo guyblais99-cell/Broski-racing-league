@@ -443,6 +443,11 @@ main {
   cursor: pointer;
 }
 
+.daily-poll-option:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
 .daily-poll-option:hover:not(:disabled) {
   border-color: var(--accent-2);
 }
