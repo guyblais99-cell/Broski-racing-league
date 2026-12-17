@@ -1875,9 +1875,9 @@ async function saveDriverHub(event) {
     const field = select.dataset.hubField;
     profile[field] = DRIVER_HUB_OPTIONS[field].includes(select.value) ? select.value : "";
   });
-  // Only stored when picked, so leaving it on Automatic writes no rival field.
+  // Left out when set to None; Automatic is stored as RIVAL_AUTO.
   const rival = cleanIracingName(document.getElementById("hubRival").value).slice(0, 40);
-  if (rival && !sameDriver(rival, memberProfile.iracingName)) profile.rival = rival;
+  if (rival === RIVAL_AUTO || (rival && !sameDriver(rival, memberProfile.iracingName))) profile.rival = rival;
   const button = document.getElementById("driverHubSave");
   button.disabled = true;
   status.textContent = "Saving…";
@@ -1901,8 +1901,8 @@ function fillRivalSelect(current = "") {
   const me = memberProfile?.iracingName;
   const names = allDriverNames().filter((name) => !sameDriver(name, me));
   const picked = cleanIracingName(current);
-  if (picked && !names.some((name) => sameDriver(name, picked))) names.push(picked);
-  select.innerHTML = `<option value="">Automatic</option>${names
+  if (picked && picked !== RIVAL_AUTO && !names.some((name) => sameDriver(name, picked))) names.push(picked);
+  select.innerHTML = `<option value="">None</option><option value="${RIVAL_AUTO}"${picked === RIVAL_AUTO ? " selected" : ""}>Automatic</option>${names
     .map((name) => `<option value="${escapeHtml(name)}"${sameDriver(name, picked) ? " selected" : ""}>${escapeHtml(name)}</option>`)
     .join("")}`;
 }
@@ -1949,8 +1949,10 @@ function renderDriverBio(profile) {
 // Automatic rival: among drivers still racing (raced in one of the last 2 rounds), the one this
 // driver finished closest to across at least 2 shared races this season. Early in a season it
 // falls back to last season's rival (if they're racing this season), then the closest in points.
-// Members can also pick a rival in the Driver Hub; that's stored as profile.rival (an iRacing name).
+// Members choose in the Driver Hub: None (no rival field, the default), Automatic (RIVAL_AUTO)
+// or a driver (their iRacing name). Only the member can set their own rival.
 const RIVAL_MIN_SHARED_RACES = 2;
+const RIVAL_AUTO = "*auto";
 let rivalStandingsCache = new WeakMap();
 let rivalView = null;
 
@@ -2067,14 +2069,15 @@ function autoRival(name) {
   return nearest ? { name: nearest.name, reason: "points", detail: "Closest in points this season" } : null;
 }
 
-// A picked rival wins over the automatic one.
+// No rival unless the driver chose Automatic or picked someone.
 function rivalFor(name, profile) {
   const picked = cleanIracingName(profile?.rival);
+  if (picked === RIVAL_AUTO) return autoRival(name);
   if (picked && !sameDriver(picked, name)) {
     const inactive = !isDriverActive(picked) || (seasonRaces(data).length >= 2 && !rivalStandings(data).some((d) => sameDriver(d.name, picked)));
     return { name: picked, reason: "picked", detail: `Picked by ${name}`, inactive };
   }
-  return autoRival(name);
+  return null;
 }
 
 function isMutualRival(name, rivalName) {
@@ -2157,7 +2160,9 @@ function renderRivalry() {
     button.classList.toggle("active", button.dataset.rivalScope === scope);
     button.setAttribute("aria-pressed", String(button.dataset.rivalScope === scope));
   });
+  // Only you can switch who your own card is compared with; others' cards stay on their rival.
   const select = document.getElementById("rivalCompare");
+  select.closest(".rival-compare").hidden = !isMyDriverName(a);
   select.innerHTML = allDriverNames()
     .filter((name) => !sameDriver(name, a))
     .map((name) => `<option value="${escapeHtml(name)}"${sameDriver(name, b) ? " selected" : ""}>${escapeHtml(name)}</option>`)

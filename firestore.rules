@@ -136,7 +136,7 @@ service cloud.firestore {
         && isShortString(request.resource.data.get('style', ''), 40)
         && isShortString(request.resource.data.get('series', ''), 40)
         && isShortString(request.resource.data.get('track', ''), 80)
-        // A rival the member picked (an iRacing name); left out when set to Automatic.
+        // The member's rival: an iRacing name, or '*auto' for Automatic; left out when set to None.
         && isShortString(request.resource.data.get('rival', ''), 40)
         && request.resource.data.updatedAt is int;
       // Admins can only rename the profile, when syncing a member's name with results.

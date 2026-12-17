@@ -4536,6 +4536,10 @@ input[readonly] {
   color: #fff;
 }
 
+.rival-compare[hidden] {
+  display: none;
+}
+
 .rival-compare {
   display: flex;
   flex: 1 1 180px;
