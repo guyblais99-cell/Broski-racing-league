@@ -1841,7 +1841,8 @@ function renderDriverHub() {
   const { tagline, about } = splitTaglineAndAbout(profile);
   document.getElementById("hubTagline").value = tagline;
   document.getElementById("hubAbout").value = about;
-  fillRivalSelect(profile.rival);
+  // Profiles saved before the None option have no rival field and stay on Automatic; new profiles start on None.
+  fillRivalSelect(myDriverProfile() ? profile.rival || RIVAL_AUTO : RIVAL_NONE);
   updateAboutCount();
   form.querySelectorAll("[data-hub-field]").forEach((select) => {
     const value = profile[select.dataset.hubField] || "";
@@ -1875,9 +1876,9 @@ async function saveDriverHub(event) {
     const field = select.dataset.hubField;
     profile[field] = DRIVER_HUB_OPTIONS[field].includes(select.value) ? select.value : "";
   });
-  // Left out when set to None; Automatic is stored as RIVAL_AUTO.
+  // Always stored, so None and Automatic stay as chosen.
   const rival = cleanIracingName(document.getElementById("hubRival").value).slice(0, 40);
-  if (rival === RIVAL_AUTO || (rival && !sameDriver(rival, memberProfile.iracingName))) profile.rival = rival;
+  profile.rival = rival && !sameDriver(rival, memberProfile.iracingName) ? rival : RIVAL_NONE;
   const button = document.getElementById("driverHubSave");
   button.disabled = true;
   status.textContent = "Saving…";
@@ -1901,8 +1902,9 @@ function fillRivalSelect(current = "") {
   const me = memberProfile?.iracingName;
   const names = allDriverNames().filter((name) => !sameDriver(name, me));
   const picked = cleanIracingName(current);
-  if (picked && picked !== RIVAL_AUTO && !names.some((name) => sameDriver(name, picked))) names.push(picked);
-  select.innerHTML = `<option value="">None</option><option value="${RIVAL_AUTO}"${picked === RIVAL_AUTO ? " selected" : ""}>Automatic</option>${names
+  const special = picked === RIVAL_AUTO || picked === RIVAL_NONE;
+  if (picked && !special && !names.some((name) => sameDriver(name, picked))) names.push(picked);
+  select.innerHTML = `<option value="${RIVAL_NONE}"${picked === RIVAL_AUTO ? "" : " selected"}>None</option><option value="${RIVAL_AUTO}"${picked === RIVAL_AUTO ? " selected" : ""}>Automatic</option>${names
     .map((name) => `<option value="${escapeHtml(name)}"${sameDriver(name, picked) ? " selected" : ""}>${escapeHtml(name)}</option>`)
     .join("")}`;
 }
@@ -1949,10 +1951,12 @@ function renderDriverBio(profile) {
 // Automatic rival: among drivers still racing (raced in one of the last 2 rounds), the one this
 // driver finished closest to across at least 2 shared races this season. Early in a season it
 // falls back to last season's rival (if they're racing this season), then the closest in points.
-// Members choose in the Driver Hub: None (no rival field, the default), Automatic (RIVAL_AUTO)
-// or a driver (their iRacing name). Only the member can set their own rival.
+// Members choose in the Driver Hub: None (RIVAL_NONE, the default for new profiles), Automatic
+// (RIVAL_AUTO) or a driver (their iRacing name). No rival field (older profiles, or no profile)
+// means Automatic. Only the member can set their own rival.
 const RIVAL_MIN_SHARED_RACES = 2;
 const RIVAL_AUTO = "*auto";
+const RIVAL_NONE = "*none";
 let rivalStandingsCache = new WeakMap();
 let rivalView = null;
 
@@ -2069,15 +2073,15 @@ function autoRival(name) {
   return nearest ? { name: nearest.name, reason: "points", detail: "Closest in points this season" } : null;
 }
 
-// No rival unless the driver chose Automatic or picked someone.
+// A picked rival wins; None hides the rival; anything else gets the automatic one.
 function rivalFor(name, profile) {
   const picked = cleanIracingName(profile?.rival);
-  if (picked === RIVAL_AUTO) return autoRival(name);
-  if (picked && !sameDriver(picked, name)) {
+  if (picked === RIVAL_NONE) return null;
+  if (picked && picked !== RIVAL_AUTO && !sameDriver(picked, name)) {
     const inactive = !isDriverActive(picked) || (seasonRaces(data).length >= 2 && !rivalStandings(data).some((d) => sameDriver(d.name, picked)));
     return { name: picked, reason: "picked", detail: `Picked by ${name}`, inactive };
   }
-  return null;
+  return autoRival(name);
 }
 
 function isMutualRival(name, rivalName) {
