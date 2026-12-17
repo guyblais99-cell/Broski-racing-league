@@ -54,9 +54,11 @@ service cloud.firestore {
     // Claims an iRacing name (lowercased doc id) so two accounts can't use the same name.
     match /driverNames/{nameKey} {
       allow read: if true;
+      // Members claim their own name; admins can claim one for a member (Admin → Members → Sync).
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly(['uid', 'name'])
-        && request.resource.data.uid == request.auth.uid
+        && (request.resource.data.uid == request.auth.uid || isBroskiAdmin())
+        && request.resource.data.uid is string
         && isValidDriverName(request.resource.data.name)
         && request.resource.data.name.lower() == nameKey;
       allow update, delete: if isBroskiAdmin();
@@ -137,6 +139,10 @@ service cloud.firestore {
         // A rival the member picked (an iRacing name); left out when set to Automatic.
         && isShortString(request.resource.data.get('rival', ''), 40)
         && request.resource.data.updatedAt is int;
+      // Admins can only rename the profile, when syncing a member's name with results.
+      allow update: if isBroskiAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['iracingName'])
+        && isValidDriverName(request.resource.data.iracingName);
       allow delete: if isBroskiAdmin() || (request.auth != null && request.auth.uid == uid);
     }
 

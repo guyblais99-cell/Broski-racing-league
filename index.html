@@ -1025,6 +1025,35 @@
               </table>
             </div>
           </div>
+          <div class="card full-width member-sync-card">
+            <h3>Sync members with results</h3>
+            <p class="muted small">Load a results JSON to check each member's account name against the drivers in it. Pick the right driver for anyone who doesn't match; their account is renamed so their results, driver card and highlights line up.</p>
+            <div class="form-row">
+              <label for="memberSyncFile">JSON file</label>
+              <input type="file" id="memberSyncFile" accept=".json,application/json" />
+            </div>
+            <div class="form-row">
+              <label for="memberSyncPaste">Or paste JSON</label>
+              <textarea id="memberSyncPaste" rows="4" placeholder='[{"name":"Driver A","position":1}, ...]'></textarea>
+            </div>
+            <button type="button" class="btn ghost" id="memberSyncLoad">Check members</button>
+            <p id="memberSyncStatus" class="muted small" role="status"></p>
+            <div id="memberSyncResult" class="hidden">
+              <div class="table-wrap">
+                <table class="data-table member-sync-table">
+                  <thead>
+                    <tr>
+                      <th>Member</th>
+                      <th>Driver in results</th>
+                    </tr>
+                  </thead>
+                  <tbody id="memberSyncList"></tbody>
+                </table>
+              </div>
+              <p id="memberSyncUnclaimed" class="muted small"></p>
+              <button type="button" class="btn primary" id="memberSyncSave">Save links</button>
+            </div>
+          </div>
         </div>
 
         <div class="admin-tab-panel" data-admin-panel="intro">

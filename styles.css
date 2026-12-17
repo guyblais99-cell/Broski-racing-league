@@ -4318,26 +4318,61 @@ input[readonly] {
 .driver-about p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.driver-about-full {
   white-space: pre-line;
 }
 
-.driver-about-toggle {
-  display: inline;
-  margin-left: 0.25rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent-2);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
+.driver-bio {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--border);
 }
 
-.driver-about-toggle:hover {
-  text-decoration: underline;
+.driver-bio summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0 0.15rem;
+  color: var(--accent-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.driver-bio summary::-webkit-details-marker {
+  display: none;
+}
+
+.driver-bio summary::after {
+  content: "▾";
+  transition: transform 0.15s ease;
+}
+
+.driver-bio[open] summary::after {
+  transform: rotate(180deg);
+}
+
+.driver-bio .driver-card-profile,
+.driver-bio .driver-about {
+  margin-top: 0.25rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.driver-bio .driver-about {
+  margin-top: 0.5rem;
+}
+
+.member-sync-card {
+  margin-top: 1rem;
+}
+
+.member-sync-ok {
+  color: var(--success);
+}
+
+.member-sync-select {
+  width: 100%;
+  max-width: 20rem;
 }
 
 /* ---------- Livery Gallery ---------- */

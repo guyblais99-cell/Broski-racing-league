@@ -451,8 +451,6 @@ const DRIVER_HUB_LABELS = {
   track: "Fav track"
 };
 const DRIVER_HUB_TEXT_LIMITS = { hometown: 40, track: 60, tagline: 80, about: 500 };
-// A long About you is cut short on driver cards, with a Read more link.
-const ABOUT_PREVIEW_CHARS = 90;
 
 const RSVP_CHOICES = [
   { id: "yes", label: "I'll be there", short: "Going" },
@@ -904,7 +902,7 @@ async function refreshAdminMembers() {
     getDoc(doc(db, "counters", "visitors")).catch(() => null)
   ]);
   const byUid = new Map();
-  usersSnap.forEach((d) => byUid.set(d.id, { uid: d.id, ...d.data() }));
+  usersSnap.forEach((d) => byUid.set(d.id, { uid: d.id, ...d.data(), hasAccountName: true }));
   statsSnap?.forEach((d) => {
     const stats = d.data();
     const existing = byUid.get(d.id) || { uid: d.id };
@@ -1923,13 +1921,6 @@ function splitTaglineAndAbout(profile) {
   return { tagline: "", about: about || tagline };
 }
 
-// Cuts at a word break near the preview length.
-function aboutPreview(text) {
-  const cut = text.slice(0, ABOUT_PREVIEW_CHARS);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > ABOUT_PREVIEW_CHARS * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, "")}…`;
-}
-
 function renderDriverTagline(profile) {
   const { tagline } = splitTaglineAndAbout(profile);
   return tagline ? `<p class="driver-tagline">“${escapeHtml(tagline)}”</p>` : "";
@@ -1938,27 +1929,21 @@ function renderDriverTagline(profile) {
 function renderDriverAbout(profile) {
   const { about } = splitTaglineAndAbout(profile);
   if (!about) return "";
-  const long = about.length > ABOUT_PREVIEW_CHARS;
   return `<div class="driver-about">
       <span class="driver-about-label">About</span>
-      <p>
-        ${long ? `<span class="driver-about-short">${escapeHtml(aboutPreview(about))}</span>` : ""}
-        <span class="driver-about-full"${long ? " hidden" : ""}>${escapeHtml(about)}</span>
-        ${long ? `<button type="button" class="driver-about-toggle" aria-expanded="false">Read more</button>` : ""}
-      </p>
+      <p>${escapeHtml(about)}</p>
     </div>`;
 }
 
-document.addEventListener("click", (event) => {
-  const toggle = event.target instanceof Element ? event.target.closest(".driver-about-toggle") : null;
-  if (!toggle) return;
-  const box = toggle.closest(".driver-about");
-  const open = toggle.getAttribute("aria-expanded") !== "true";
-  box.querySelector(".driver-about-short").hidden = open;
-  box.querySelector(".driver-about-full").hidden = !open;
-  toggle.setAttribute("aria-expanded", String(open));
-  toggle.textContent = open ? "Show less" : "Read more";
-});
+// Profile details and About sit in a closed Bio dropdown, so cards stay short.
+function renderDriverBio(profile) {
+  const body = renderDriverProfileMarkup(profile) + renderDriverAbout(profile);
+  if (!body) return "";
+  return `<details class="driver-bio">
+      <summary>Bio</summary>
+      ${body}
+    </details>`;
+}
 
 // ---------- Rivalries ----------
 // Automatic rival: among drivers still racing (raced in one of the last 2 rounds), the one this
@@ -2844,7 +2829,15 @@ document.getElementById("liveryGallery").addEventListener("click", (event) => {
   if (button) openGalleryLivery(button.dataset.galleryId);
 });
 
-function getResultPoints(result, scale = defaultData.pointsScale) {
+// iRacing exports 0 points for every driver when a session doesn't award any; such a race
+// is scored on the league's points scale instead.
+function raceAwardsPoints(rows) {
+  return (rows || []).some((row) =>
+    [row.iracingChampPoints, row.iracingLeaguePoints, row.points].some((value) => Number(value) > 0));
+}
+
+function getResultPoints(result, scale = defaultData.pointsScale, awardsPoints = true) {
+  if (!awardsPoints) return Number(scale[result.position - 1]) || 0;
   const officialPoints = result.iracingChampPoints ?? result.iracingLeaguePoints;
   if (officialPoints != null) return officialPoints;
   if (result.points != null) return result.points;
@@ -2902,12 +2895,13 @@ function computeStandings(season = data) {
   roundIds.forEach((roundId) => {
     const rows = results[roundId];
     if (!Array.isArray(rows)) return;
+    const awardsPoints = raceAwardsPoints(rows);
     rows.forEach((r) => {
       if (!map.has(r.name)) {
         map.set(r.name, { name: r.name, pointsByRound: new Map(), wins: 0, podiums: 0, starts: 0, best: 99, irating: null });
       }
       const d = map.get(r.name);
-      const pts = getResultPoints(r, scale);
+      const pts = getResultPoints(r, scale, awardsPoints);
       d.pointsByRound.set(roundId, pts);
       const irating = getIRatingFromRow(r);
       if (irating != null) d.irating = irating;
@@ -3642,7 +3636,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
               </dl>
             </details>
           </td>
-          <td data-label="Points"><strong>${getResultPoints(r, season.pointsScale)}</strong></td>
+          <td data-label="Points"><strong>${getResultPoints(r, season.pointsScale, raceAwardsPoints(rows))}</strong></td>
           <td data-label="Incidents">${r.incidents != null ? r.incidents : "–"}</td>
           <td data-label="Laps">${r.lapsCompleted ?? "–"}</td>
           <td data-label="Led">${r.lapsLed ?? "–"}</td>
@@ -3716,9 +3710,8 @@ function renderDrivers() {
       <div class="stat-line"><span>Starts</span><span>${d.starts}</span></div>
       <div class="stat-line"><span>iRating</span><span>${d.irating == null ? "–" : d.irating.toLocaleString()}</span></div>
       <div class="stat-line"><span>Best finish</span><span>${d.best}</span></div>
-      ${renderDriverProfileMarkup(profile)}
       ${renderRivalLine(d.name, profile)}
-      ${renderDriverAbout(profile)}
+      ${renderDriverBio(profile)}
     </div>`;
   });
   const newcomerCards = newcomers.map((profile) => {
@@ -3727,9 +3720,8 @@ function renderDrivers() {
       ${header(profile.iracingName, profile)}
       <div class="stat-line"><span>Starts</span><span>0 this season</span></div>
       <div class="stat-line"><span>iRating</span><span>${stats?.irating == null ? "–" : stats.irating.toLocaleString()}</span></div>
-      ${renderDriverProfileMarkup(profile)}
       ${renderRivalLine(profile.iracingName, profile)}
-      ${renderDriverAbout(profile)}
+      ${renderDriverBio(profile)}
     </div>`;
   });
   grid.innerHTML = [...racedCards, ...newcomerCards].join("");
@@ -4620,7 +4612,7 @@ function normalizeResults(raw, season = getAdminSeason()) {
     return Number.isFinite(number) ? number : null;
   };
 
-  return rows
+  const normalized = rows
     .map((row, index) => {
       const name = row.name || row.display_name || row.displayName || row.driver_name || row.driverName || "";
       if (!String(name).trim()) return null;
@@ -4673,7 +4665,25 @@ function normalizeResults(raw, season = getAdminSeason()) {
       };
     })
     .filter(Boolean)
-    .sort((a, b) => a.position - b.position);
+    // Drivers who were in the lobby but never completed a lap didn't race.
+    .filter((row) => row.lapsCompleted !== 0)
+    .sort((a, b) => a.position - b.position)
+    .map((row, index) => {
+      const position = index + 1;
+      return {
+        ...row,
+        position,
+        positionsGained: row.startingPosition == null ? null : row.startingPosition - position
+      };
+    });
+  if (raceAwardsPoints(normalized)) return normalized;
+  // No one got points in the export (iRacing gives 0 when a session doesn't award any): use the scale.
+  return normalized.map((row) => ({
+    ...row,
+    points: Number(scale[row.position - 1]) || 0,
+    iracingChampPoints: null,
+    iracingLeaguePoints: null
+  }));
 }
 
 function renderPodiumAndHomeStandings() {
@@ -5051,6 +5061,191 @@ function loadAdminMembersTab() {
 document.getElementById("refreshAdminMembers").addEventListener("click", loadAdminMembersTab);
 document.getElementById("adminMemberSearch").addEventListener("input", renderAdminMembers);
 document.getElementById("adminMemberSort").addEventListener("change", renderAdminMembers);
+
+// ---------- Sync member names with a results JSON ----------
+// Drivers named in the loaded JSON; members whose account name differs can be linked to one.
+let memberSyncDrivers = [];
+
+function memberSyncMembers() {
+  return adminMembers
+    .filter((m) => m.hasAccountName && m.iracingName)
+    .sort((a, b) => a.iracingName.localeCompare(b.iracingName));
+}
+
+// Rough likeness so the probable driver is listed first: shared words, or one name inside the other.
+function memberSyncLikeness(a, b) {
+  const x = normalizeDriverName(a);
+  const y = normalizeDriverName(b);
+  if (x.replace(/[^a-z0-9]/g, "") === y.replace(/[^a-z0-9]/g, "")) return 3;
+  if (x.includes(y) || y.includes(x)) return 2;
+  const words = new Set(x.split(/[^a-z0-9]+/).filter((w) => w.length > 1));
+  return y.split(/[^a-z0-9]+/).some((w) => w.length > 1 && words.has(w)) ? 1 : 0;
+}
+
+function renderMemberSync() {
+  const result = document.getElementById("memberSyncResult");
+  result.classList.toggle("hidden", !memberSyncDrivers.length);
+  if (!memberSyncDrivers.length) return;
+  const members = memberSyncMembers();
+  const driverByKey = new Map(memberSyncDrivers.map((name) => [normalizeDriverName(name), name]));
+  const memberKeys = new Set(members.map((m) => normalizeDriverName(m.iracingName)));
+  const unclaimed = memberSyncDrivers.filter((name) => !memberKeys.has(normalizeDriverName(name)));
+  document.getElementById("memberSyncList").innerHTML = members.length
+    ? members.map((m) => {
+      const match = driverByKey.get(normalizeDriverName(m.iracingName));
+      const name = `<div class="admin-member-name">${escapeHtml(m.iracingName)}</div>`;
+      if (match) {
+        return `<tr><td>${name}</td><td><span class="member-sync-ok">✓ ${escapeHtml(match)}</span></td></tr>`;
+      }
+      const options = unclaimed
+        .map((driver) => ({ driver, score: memberSyncLikeness(m.iracingName, driver) }))
+        .sort((a, b) => b.score - a.score || a.driver.localeCompare(b.driver));
+      const likely = options.filter((o) => o.score > 0);
+      const rest = options.filter((o) => o.score === 0);
+      const opt = (o) => `<option value="${escapeHtml(o.driver)}">${escapeHtml(o.driver)}</option>`;
+      const groups = likely.length
+        ? `<optgroup label="Likely">${likely.map(opt).join("")}</optgroup>${rest.length ? `<optgroup label="Others">${rest.map(opt).join("")}</optgroup>` : ""}`
+        : rest.map(opt).join("");
+      return `<tr><td>${name}<div class="muted small">Not in these results</div></td>
+        <td><select class="member-sync-select" data-uid="${escapeHtml(m.uid)}" aria-label="Driver for ${escapeHtml(m.iracingName)}">
+          <option value="">Leave as is</option>${groups}
+        </select></td></tr>`;
+    }).join("")
+    : `<tr><td colspan="2" class="muted small">No member accounts yet.</td></tr>`;
+  document.getElementById("memberSyncUnclaimed").textContent = unclaimed.length
+    ? `In the results without an account: ${unclaimed.join(", ")}.`
+    : "Every driver in the results has an account.";
+  document.getElementById("memberSyncSave").hidden = !document.querySelector(".member-sync-select");
+}
+
+async function loadMemberSync() {
+  const status = document.getElementById("memberSyncStatus");
+  status.classList.remove("error");
+  if (!useFirebase) {
+    status.textContent = "Member accounts need Firebase. This site is running in local mode.";
+    return;
+  }
+  if (!adminUser) return;
+  const fileInput = document.getElementById("memberSyncFile");
+  let rawText = document.getElementById("memberSyncPaste").value.trim();
+  if (fileInput.files?.[0]) rawText = await fileInput.files[0].text();
+  if (!rawText) {
+    status.textContent = "Provide a JSON file or paste.";
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (error) {
+    status.classList.add("error");
+    status.textContent = `Invalid JSON: ${error.message}`;
+    return;
+  }
+  const names = [...new Map(normalizeResults(parsed).map((row) => [normalizeDriverName(row.name), row.name])).values()];
+  if (!names.length) {
+    status.classList.add("error");
+    status.textContent = "No drivers found in that JSON.";
+    return;
+  }
+  status.textContent = "Checking members…";
+  try {
+    await refreshAdminMembers();
+  } catch (error) {
+    console.error("Could not load members", error);
+    status.classList.add("error");
+    status.textContent = `Could not load members: ${error.message || String(error)}`;
+    return;
+  }
+  memberSyncDrivers = names.sort((a, b) => a.localeCompare(b));
+  const members = memberSyncMembers();
+  const keys = new Set(names.map(normalizeDriverName));
+  const matched = members.filter((m) => keys.has(normalizeDriverName(m.iracingName))).length;
+  status.textContent = `${names.length} driver${names.length === 1 ? "" : "s"} in the results · ${matched} of ${members.length} member${members.length === 1 ? "" : "s"} match.`;
+  renderMemberSync();
+}
+
+// Renames a member's account (name claim, users doc and Driver Hub profile) to a results name.
+async function renameMemberAccount(member, rawName) {
+  const name = cleanIracingName(rawName);
+  if (!IRACING_NAME_PATTERN.test(name)) throw new Error(`"${name}" isn't a valid iRacing name.`);
+  const newKey = normalizeDriverName(name);
+  const oldKey = normalizeDriverName(member.iracingName);
+  const [claim, oldClaim, profile] = await Promise.all([
+    getDoc(doc(db, "driverNames", newKey)),
+    oldKey && oldKey !== newKey ? getDoc(doc(db, "driverNames", oldKey)) : null,
+    getDoc(doc(db, "driverProfiles", member.uid))
+  ]);
+  if (claim.exists() && claim.data().uid !== member.uid) {
+    throw new Error(`"${name}" is already registered to another account.`);
+  }
+  const batch = writeBatch(db);
+  batch.set(doc(db, "driverNames", newKey), { uid: member.uid, name });
+  if (oldClaim?.exists() && oldClaim.data().uid === member.uid) batch.delete(oldClaim.ref);
+  batch.update(doc(db, "users", member.uid), { iracingName: name });
+  if (profile.exists()) batch.update(profile.ref, { iracingName: name });
+  await batch.commit();
+  if (authUser?.uid === member.uid && memberProfile) {
+    memberProfile = { ...memberProfile, iracingName: name };
+    refreshIdentity();
+  }
+}
+
+async function saveMemberSync() {
+  const status = document.getElementById("memberSyncStatus");
+  status.classList.remove("error");
+  const picks = [...document.querySelectorAll(".member-sync-select")]
+    .filter((select) => select.value)
+    .map((select) => ({ member: adminMembers.find((m) => m.uid === select.dataset.uid), name: select.value }))
+    .filter((pick) => pick.member);
+  if (!picks.length) {
+    status.textContent = "Pick a driver for at least one member.";
+    return;
+  }
+  const chosen = picks.map((pick) => normalizeDriverName(pick.name));
+  const duplicate = picks.find((pick, i) => chosen.indexOf(normalizeDriverName(pick.name)) !== i);
+  if (duplicate) {
+    status.classList.add("error");
+    status.textContent = `"${duplicate.name}" is picked for more than one member.`;
+    return;
+  }
+  const button = document.getElementById("memberSyncSave");
+  button.disabled = true;
+  status.textContent = "Saving…";
+  const failures = [];
+  for (const pick of picks) {
+    try {
+      await renameMemberAccount(pick.member, pick.name);
+    } catch (error) {
+      console.error(`Could not rename ${pick.member.iracingName}`, error);
+      failures.push(`${pick.member.iracingName}: ${friendlyAuthError(error)}`);
+    }
+  }
+  const saved = picks.length - failures.length;
+  try {
+    await refreshAdminMembers();
+  } catch (error) {
+    console.error("Could not reload members", error);
+  }
+  loadMemberNames(true);
+  loadDriverProfiles(true);
+  renderMemberSync();
+  button.disabled = false;
+  status.classList.toggle("error", failures.length > 0);
+  status.textContent = [
+    saved ? `Linked ${saved} member${saved === 1 ? "" : "s"}.` : "",
+    failures.length ? `Not saved: ${failures.join("; ")}` : ""
+  ].filter(Boolean).join(" ");
+}
+
+document.getElementById("memberSyncLoad").addEventListener("click", () => {
+  loadMemberSync().catch((error) => {
+    console.error("Could not check members", error);
+    const status = document.getElementById("memberSyncStatus");
+    status.classList.add("error");
+    status.textContent = `Could not check members: ${error.message || String(error)}`;
+  });
+});
+document.getElementById("memberSyncSave").addEventListener("click", saveMemberSync);
 
 document.querySelectorAll(".picker-control button").forEach((button) => {
   button.addEventListener("click", () => {
