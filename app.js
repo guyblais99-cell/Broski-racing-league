@@ -3289,6 +3289,11 @@ function renderSchedule() {
           data-race-id="${escapeHtml(s.id)}" title="Share a link to this race" aria-label="Share round ${s.round}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
           <span class="share-race-label">Share</span>
+        </button>
+        <button type="button" class="btn small ghost share-race-btn save-race-picture-btn" data-season-id="${escapeHtml(seasonId)}"
+          data-race-id="${escapeHtml(s.id)}" title="Save the race picture, for Instagram" aria-label="Save the picture for round ${s.round}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2.5"/><circle cx="9" cy="10.5" r="1.6"/><path d="M5 18l5-4.5 3.5 3 2.5-2 3 3.5"/></svg>
+          <span class="share-race-label"></span>
         </button>` : ""}
       </div></td>
     </tr>`
@@ -3337,8 +3342,81 @@ function flashShareLabel(button, text) {
 
 // Phones (and some computers) open their own share menu, listing every app that can take a link.
 // Elsewhere the link is copied, to paste into Discord, Facebook, a text, or anywhere else.
+// The race picture (api/race-image.js) as a file, for Instagram, which doesn't turn links into previews.
+// Phones get their share menu with the picture (Instagram, Save image…); computers download it.
+const racePictureFiles = new Map();
+
+async function loadRacePicture(seasonId, raceId) {
+  const link = new URL(raceShareUrl(seasonId, raceId));
+  const pictureUrl = `/api/race-image?s=${encodeURIComponent(seasonId)}&r=${encodeURIComponent(raceId)}&v=${link.searchParams.get("v")}`;
+  if (!racePictureFiles.has(pictureUrl)) {
+    racePictureFiles.set(pictureUrl, (async () => {
+      const response = await fetch(pictureUrl);
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) {
+        throw new Error(`The race picture didn't load (${response.status})`);
+      }
+      const season = getSeasonById(seasonId);
+      const race = (seasonId === data.activeSeasonId ? data : season)?.schedule?.find((item) => item.id === raceId);
+      const name = `broski-racing-round-${race?.round || ""}-${(race?.track || "race").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`
+        .replace(/-+$/, "");
+      return new File([await response.blob()], `${name}.png`, { type: "image/png" });
+    })().catch((error) => {
+      racePictureFiles.delete(pictureUrl);
+      throw error;
+    }));
+  }
+  return racePictureFiles.get(pictureUrl);
+}
+
+function downloadFile(file) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+function setPictureLabel(button, text, resetAfter = 0) {
+  const label = button.querySelector(".share-race-label");
+  label.textContent = text;
+  clearTimeout(button.shareLabelTimer);
+  if (resetAfter) button.shareLabelTimer = setTimeout(() => { label.textContent = ""; }, resetAfter);
+}
+
 document.getElementById("scheduleTable").addEventListener("click", async (event) => {
-  const button = event.target instanceof Element ? event.target.closest(".share-race-btn") : null;
+  const button = event.target instanceof Element ? event.target.closest(".save-race-picture-btn") : null;
+  if (!button || button.disabled) return;
+  const { seasonId, raceId } = button.dataset;
+  button.disabled = true;
+  setPictureLabel(button, "…");
+  try {
+    const file = await loadRacePicture(seasonId, raceId);
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: raceShareTitle(seasonId, raceId) });
+        setPictureLabel(button, "");
+      } catch (error) {
+        if (error?.name === "AbortError") setPictureLabel(button, "");
+        // Some phones only open the share menu straight from a tap; the picture is ready for the next one.
+        else if (error?.name === "NotAllowedError") setPictureLabel(button, "Ready");
+        else throw error;
+      }
+      return;
+    }
+    downloadFile(file);
+    setPictureLabel(button, "Saved", 2000);
+  } catch (error) {
+    console.error("Could not save the race picture", error);
+    setPictureLabel(button, "Try again", 3000);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("scheduleTable").addEventListener("click", async (event) => {
+  const button = event.target instanceof Element ? event.target.closest(".share-race-btn:not(.save-race-picture-btn)") : null;
   if (!button) return;
   const { seasonId, raceId } = button.dataset;
   const url = raceShareUrl(seasonId, raceId);

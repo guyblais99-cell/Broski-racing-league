@@ -814,6 +814,23 @@ main {
   background: rgba(255, 138, 61, 0.12);
 }
 
+.share-race-label:empty {
+  display: none;
+}
+
+.btn.save-race-picture-btn {
+  padding: 0.28rem 0.5rem;
+}
+
+.btn.save-race-picture-btn svg {
+  fill: none;
+}
+
+.btn.save-race-picture-btn svg circle {
+  fill: currentColor;
+  stroke: none;
+}
+
 .share-race-btn svg {
   width: 0.9rem;
   height: 0.9rem;
