@@ -3632,6 +3632,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     ${raceMetadata.seriesName ? `<p class="muted small">${escapeHtml(raceMetadata.seriesName)}${raceMetadata.sessionId ? ` · Session ${escapeHtml(raceMetadata.sessionId)}` : ""}</p>` : ""}
     ${eventStats.length ? `<p class="race-event-stats">${eventStats.map(escapeHtml).join(" · ")}</p>` : ""}
     ${renderRaceVideoLink(s)}
+    ${renderRaceSummary(s, rows)}
     ${renderRaceHighlights(rows)}
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table race-results-table">
       <thead><tr><th>Pos</th><th>Start</th><th>+/-</th><th>Driver</th><th>Points</th><th>Inc</th><th>Laps</th><th>Led</th><th>Best lap</th><th>Avg lap</th><th>Best N laps</th><th>Qual lap</th><th>iRacing champ pts</th><th>iRacing league pts</th><th>Car</th><th>Result</th></tr></thead>
@@ -3684,8 +3685,402 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           }
         )
         .join("")}</tbody></table></div>`;
+  setupRaceSummaryToggles(el);
   refreshHighlightCarousels();
 }
+
+// ---------- Race summaries ----------
+// Written from the saved results, so every race gets one without any typing. An admin can replace it
+// (round.summary); uploading new results for the round goes back to the written one.
+const RACE_SUMMARY_LIMITS = { headline: 120, body: 3000 };
+
+// iRacing adds digits to repeated names ("Kevin Mitchell5"); the story uses the plain name.
+function summaryName(name) {
+  return String(name || "").trim().replace(/([A-Za-z.'’)])\d+$/, "$1");
+}
+
+function ordinal(n) {
+  const v = n % 100;
+  const suffix = v >= 11 && v <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[n % 10] || "th");
+  return `${n}${suffix}`;
+}
+
+// Times are in ten-thousandths of a second.
+function formatGapSeconds(value) {
+  const seconds = Number(value) / 10000;
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds < 10) return `${seconds.toFixed(3)} seconds`;
+  if (seconds < 60) return `${seconds.toFixed(1)} seconds`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
+}
+
+function plural(count, word, many = `${word}s`) {
+  return `${count} ${count === 1 ? word : many}`;
+}
+
+function listNames(names) {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+// The same race always reads the same way; different races get different wording.
+function summaryPicker(seed) {
+  let hash = 0;
+  for (const char of String(seed)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return (options) => {
+    hash = (hash * 1103515245 + 12345) >>> 0;
+    return options[hash % options.length];
+  };
+}
+
+function buildRaceSummary(round, rows) {
+  const field = (rows || [])
+    .filter((row) => row && row.lapsCompleted !== 0)
+    .slice()
+    .sort((a, b) => a.position - b.position);
+  if (!field.length) return null;
+  const meta = round?.raceMetadata || {};
+  const pick = summaryPicker(`${round?.id || ""}|${field.map((row) => row.name).join("|")}`);
+  const name = (row) => summaryName(row.name);
+  const [winner, second, third] = field;
+  const track = round?.track || meta.trackName || "the track";
+  const config = round?.config || meta.configName || "";
+  const trackFull = config && !/full course|grand prix|^gp$/i.test(config) && !track.includes(config)
+    ? `${track}’s ${config}`
+    : track;
+  const totalLaps = meta.lapsComplete || Math.max(0, ...field.map((row) => row.lapsCompleted || 0)) || null;
+  const start = winner.startingPosition;
+  const led = winner.lapsLed;
+  const ledAll = totalLaps && led >= totalLaps;
+  const margin = second?.gapToWinner > 0 ? second.gapToWinner : null;
+  const lapsUp = second && winner.lapsCompleted != null && second.lapsCompleted != null
+    ? winner.lapsCompleted - second.lapsCompleted
+    : 0;
+  const marginText = lapsUp > 0 ? plural(lapsUp, "lap") : formatGapSeconds(margin);
+  const leadChanges = meta.leadChanges;
+  const mentioned = new Set([winner.name]);
+
+  let kind = "win";
+  if (start >= 4) kind = "charge";
+  else if (margin != null && margin < 10000 && lapsUp <= 0) kind = "thriller";
+  else if (ledAll && start === 1) kind = "wire";
+  else if (lapsUp > 0 || margin >= 100000) kind = "dominant";
+
+  const W = name(winner);
+  const P2 = second ? name(second) : "";
+  const headline = {
+    wire: pick([`${W} goes lights to flag at ${track}`, `${W} leads every lap at ${track}`, `Pole to win for ${W} at ${track}`]),
+    charge: pick([`${W} storms from ${ordinal(start)} to win at ${track}`, `${W} charges from ${ordinal(start)} to victory at ${track}`]),
+    thriller: pick([`${W} edges ${P2} in a thriller at ${track}`, `${W} holds off ${P2} by ${marginText} at ${track}`]),
+    dominant: pick([`${W} cruises to victory at ${track}`, `${W} untouchable at ${track}`]),
+    win: pick([`${W} wins at ${track}`, `${W} takes the win at ${track}`, `Victory for ${W} at ${track}`])
+  }[kind];
+
+  // The winner.
+  const opening = [];
+  const lapsText = totalLaps ? `all ${totalLaps} laps` : "every lap";
+  if (kind === "wire") {
+    opening.push(pick([
+      `${W} put on a clinic at ${trackFull}, starting from pole and leading ${lapsText}.`,
+      `Nobody could touch ${W} at ${trackFull}. Pole position, then ${lapsText} in the lead.`
+    ]));
+  } else if (kind === "charge") {
+    opening.push(pick([
+      `${W} came from ${ordinal(start)} on the grid to win at ${trackFull}.`,
+      `Starting ${ordinal(start)} was no problem for ${W}, who carved through the field to win at ${trackFull}.`
+    ]));
+  } else if (kind === "thriller") {
+    opening.push(pick([
+      `What a finish at ${trackFull}! ${W} held off ${P2} to take the win by just ${marginText}.`,
+      `It came down to the line at ${trackFull}, where ${W} beat ${P2} by only ${marginText}.`
+    ]));
+    if (second) mentioned.add(second.name);
+  } else if (kind === "dominant") {
+    opening.push(pick([
+      `${W} was untouchable at ${trackFull}, winning by ${marginText}.`,
+      `${W} ran away with it at ${trackFull}, taking the win by a massive ${marginText}.`
+    ]));
+  } else {
+    const from = start === 1 ? " from pole" : start ? ` from ${ordinal(start)} on the grid` : "";
+    opening.push(pick([`${W} took the win at ${trackFull}${from}.`, `${W} won at ${trackFull}${from}.`]));
+  }
+  if ((kind === "win" || kind === "charge" || kind === "wire") && marginText && P2) {
+    const close = margin != null && margin < 10000 && lapsUp <= 0 ? "just " : "";
+    opening.push(pick([`${P2} crossed the line ${close}${marginText} back.`, `The winning margin was ${close}${marginText}.`]));
+  }
+  if (kind !== "wire" && led > 0) {
+    const ledText = ledAll ? `led ${lapsText}` : `led ${led}${totalLaps ? ` of ${totalLaps}` : ""} laps`;
+    opening.push(leadChanges > 0
+      ? `${W} ${ledText} in a race with ${plural(leadChanges, "lead change")}.`
+      : `${W} ${ledText}.`);
+  }
+  if (winner.incidents === 0) opening.push(pick(["It was a spotless drive, too: zero incidents.", "And not a single incident all race."]));
+
+  const timed = field.filter((row) => row.bestLapTime > 0);
+  const fastest = timed.length ? timed.reduce((best, row) => (row.bestLapTime < best.bestLapTime ? row : best)) : null;
+  const lapOf = (row) => (row.bestLapNumber > 0 ? ` on lap ${row.bestLapNumber}` : "");
+  if (fastest === winner) {
+    opening.push(pick([
+      `Throw in the fastest lap of the race, a ${formatLapTime(winner.bestLapTime)}${lapOf(winner)}, for good measure.`,
+      `The fastest lap of the race went the same way: a ${formatLapTime(winner.bestLapTime)}${lapOf(winner)}.`
+    ]));
+  }
+  const otherAverages = field.filter((row) => row !== winner && row.averageLapTime > 0).map((row) => row.averageLapTime);
+  if (winner.averageLapTime > 0 && otherAverages.length) {
+    const paceGap = Math.min(...otherAverages) - winner.averageLapTime;
+    if (paceGap >= 3000) {
+      opening.push(`An average lap of ${formatLapTime(winner.averageLapTime)} was ${formatGapSeconds(paceGap)} quicker than anyone else’s.`);
+    }
+  }
+
+  // The rest of the podium and the top five.
+  const podium = [];
+  let scrappyCount = 0;
+  const incidentNote = (row) => {
+    if (row.incidents >= 10) {
+      scrappyCount += 1;
+      return scrappyCount === 1
+        ? `, though it was a scrappy drive with ${row.incidents} incident points`
+        : `, despite a busy race of ${row.incidents} incident points`;
+    }
+    if (row.incidents === 0) return ", without a single incident";
+    return "";
+  };
+  const placeLine = (row, place, phrases) => {
+    const from = row.startingPosition;
+    let line;
+    if (from && from > row.position) line = phrases.gained(from);
+    else if (from && from < row.position) line = phrases.lost(from);
+    else line = phrases.same;
+    return `${line}${incidentNote(row)}.`;
+  };
+  if (second) {
+    podium.push(placeLine(second, 2, {
+      gained: (from) => `${P2} climbed from ${ordinal(from)} on the grid to take 2nd`,
+      lost: (from) => `${P2} started ${from === 1 ? "on pole" : ordinal(from)} and came home 2nd`,
+      same: kind === "thriller" ? `${P2} had to settle for 2nd` : `${P2} finished 2nd`
+    }));
+    mentioned.add(second.name);
+  }
+  if (third) {
+    const P3 = name(third);
+    podium.push(placeLine(third, 3, {
+      gained: (from) => pick([`${P3} moved up from ${ordinal(from)} to complete the podium`, `${P3} climbed from ${ordinal(from)} to take the final podium spot`]),
+      lost: (from) => `${P3} started ${from === 1 ? "on pole" : ordinal(from)} and held on for the final podium place`,
+      same: pick([`${P3} rounded out the podium`, `${P3} took the final podium spot`])
+    }));
+    mentioned.add(third.name);
+  }
+  // A close fight for a place behind the winner.
+  let battleForFourth = false;
+  for (let i = 1; i < Math.min(field.length, 6) - 1; i += 1) {
+    const ahead = field[i];
+    const behind = field[i + 1];
+    if (ahead.gapToWinner > 0 && behind.gapToWinner > 0 && behind.lapsCompleted === ahead.lapsCompleted) {
+      const gap = behind.gapToWinner - ahead.gapToWinner;
+      if (gap > 0 && gap < 10000) {
+        podium.push(`${name(ahead)} held off ${name(behind)} by ${formatGapSeconds(gap)} for ${ordinal(ahead.position)}.`);
+        battleForFourth = ahead.position === 4;
+        break;
+      }
+    }
+  }
+  const fourth = field[3];
+  const fifth = field[4];
+  if (fourth && !battleForFourth) {
+    const held = (row) => row.startingPosition === row.position;
+    const moved = (row) => {
+      const gained = row.positionsGained;
+      if (gained > 0) return ` (up ${plural(gained, "place")})`;
+      if (gained < 0) return ` (down ${plural(-gained, "place")})`;
+      return "";
+    };
+    if (fifth && held(fourth) && held(fifth)) {
+      podium.push(`${name(fourth)} and ${name(fifth)} held their starting spots to round out the top five.`);
+    } else if (fifth) {
+      podium.push(`${name(fourth)} finished 4th${moved(fourth)} and ${name(fifth)} 5th${moved(fifth)}.`);
+    } else {
+      podium.push(`${name(fourth)} finished 4th${moved(fourth)}.`);
+    }
+  }
+  if (fourth) mentioned.add(fourth.name);
+  if (fifth) mentioned.add(fifth.name);
+
+  // Further back: charges, fastest lap, retirements, rough nights, clean drives, then the race itself.
+  const extra = [];
+  const charger = field
+    .filter((row) => !mentioned.has(row.name) && row.positionsGained >= 3)
+    .sort((a, b) => b.positionsGained - a.positionsGained)[0];
+  if (charger) {
+    extra.push(`The drive of the day further back belonged to ${name(charger)}, who climbed ${plural(charger.positionsGained, "place")} from ${ordinal(charger.startingPosition)} to ${ordinal(charger.position)}.`);
+    mentioned.add(charger.name);
+  }
+  if (fastest && fastest !== winner) {
+    extra.push(`${name(fastest)} set the fastest lap of the race, a ${formatLapTime(fastest.bestLapTime)}${lapOf(fastest)}.`);
+  }
+  const retired = field.filter((row) => row.finishReason && !/^running$/i.test(row.finishReason) &&
+    totalLaps && row.lapsCompleted != null && row.lapsCompleted < totalLaps);
+  if (retired.length) {
+    const lines = retired.slice(0, 2).map((row) => {
+      return /disconnect/i.test(row.finishReason)
+        ? `${name(row)} disconnected after ${plural(row.lapsCompleted, "lap")}`
+        : `${name(row)}’s race ended after ${plural(row.lapsCompleted, "lap")}`;
+    });
+    const others = retired.length - lines.length;
+    extra.push(`${listNames(lines)}${others > 0 ? `, and ${plural(others, "other driver")} didn’t finish either` : ""}.`);
+  }
+  const rough = field
+    .filter((row) => row.incidents >= 12 && row.position > 3)
+    .sort((a, b) => b.incidents - a.incidents)[0];
+  if (rough) extra.push(`${name(rough)} had a rough night with ${rough.incidents} incident points.`);
+  const clean = field.filter((row) => row !== winner && row.incidents === 0 && row.position > 3 &&
+    (!totalLaps || row.lapsCompleted >= totalLaps));
+  if (clean.length && clean.length <= 4) {
+    extra.push(`Clean race${clean.length > 1 ? "s" : ""} from ${listNames(clean.map(name))}, with zero incidents.`);
+  }
+  const cautions = meta.cautions;
+  const raceBits = [];
+  const cautionLaps = meta.cautionLaps > 0 ? ` for ${plural(meta.cautionLaps, "lap")}` : "";
+  if (cautions === 0) raceBits.push("no cautions");
+  else if (cautions === 1) raceBits.push(`one caution slowed the field${cautionLaps}`);
+  else if (cautions > 1) raceBits.push(`${cautions} cautions slowed the field${cautionLaps}`);
+  if (leadChanges === 0 && kind !== "wire") raceBits.push("no lead changes");
+  else if (leadChanges > 0 && !(led > 0 && !ledAll)) raceBits.push(plural(leadChanges, "lead change"));
+  const sof = meta.strengthOfField ? Number(meta.strengthOfField).toLocaleString("en-US") : "";
+  if (raceBits.length) {
+    const text = `${raceBits.join(raceBits.length === 2 ? " and " : ", ")}${sof ? `, with a strength of field of ${sof}` : ""}.`;
+    extra.push(text.charAt(0).toUpperCase() + text.slice(1));
+  } else if (sof) extra.push(`Strength of field: ${sof}.`);
+
+  const paragraphs = [opening, podium, extra].map((lines) => lines.join(" ")).filter(Boolean);
+  return { headline, body: paragraphs.join("\n\n") };
+}
+
+// The admin's version if there is one, otherwise the written one.
+function getRaceSummary(round, rows) {
+  const custom = round?.summary;
+  if (custom && (String(custom.headline || "").trim() || String(custom.body || "").trim())) {
+    return { headline: String(custom.headline || "").trim(), body: String(custom.body || "").trim(), custom: true };
+  }
+  const built = buildRaceSummary(round, rows);
+  return built ? { ...built, custom: false } : null;
+}
+
+function renderRaceSummary(round, rows) {
+  const summary = getRaceSummary(round, rows);
+  if (!summary) return "";
+  const paragraphs = summary.body.split(/\n\s*\n/).map((para) => para.trim()).filter(Boolean)
+    .map((para) => `<p>${escapeHtml(para).replace(/\n/g, "<br />")}</p>`).join("");
+  return `<section class="race-summary">
+      ${summary.headline ? `<h4 class="race-summary-headline">${escapeHtml(summary.headline)}</h4>` : ""}
+      <div class="race-summary-body is-clamped" id="raceSummaryBody-${escapeHtml(round.id)}">${paragraphs}</div>
+      <button type="button" class="race-summary-toggle hidden" aria-expanded="false"
+        aria-controls="raceSummaryBody-${escapeHtml(round.id)}">Read more</button>
+    </section>`;
+}
+
+// Short summaries show in full; longer ones show a couple of lines and a Read more button.
+function measureRaceSummary(section) {
+  const body = section.querySelector(".race-summary-body");
+  const toggle = section.querySelector(".race-summary-toggle");
+  if (!body || !toggle || toggle.getAttribute("aria-expanded") === "true") return;
+  body.classList.add("is-clamped");
+  const overflows = body.scrollHeight > body.clientHeight + 2;
+  body.classList.toggle("is-clamped", overflows);
+  toggle.classList.toggle("hidden", !overflows);
+}
+
+function setupRaceSummaryToggles(root) {
+  root.querySelectorAll(".race-summary").forEach((section) => {
+    const body = section.querySelector(".race-summary-body");
+    const toggle = section.querySelector(".race-summary-toggle");
+    toggle.addEventListener("click", () => {
+      const expand = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(expand));
+      toggle.textContent = expand ? "Show less" : "Read more";
+      body.classList.toggle("is-clamped", !expand);
+      if (!expand) measureRaceSummary(section);
+    });
+    measureRaceSummary(section);
+  });
+}
+
+let raceSummaryResizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(raceSummaryResizeTimer);
+  raceSummaryResizeTimer = setTimeout(() => document.querySelectorAll(".race-summary").forEach(measureRaceSummary), 150);
+});
+
+function getSummaryAdminRound() {
+  const season = getAdminSeason();
+  const round = season?.schedule.find((item) => item.id === document.getElementById("uploadRound").value);
+  return { season, round, rows: round ? season.results?.[round.id] || [] : [] };
+}
+
+function fillRaceSummaryEditor() {
+  const { round, rows } = getSummaryAdminRound();
+  const headline = document.getElementById("raceSummaryHeadline");
+  const body = document.getElementById("raceSummaryText");
+  const status = document.getElementById("raceSummaryStatus");
+  const summary = round ? getRaceSummary(round, rows) : null;
+  headline.value = summary?.headline || "";
+  body.value = summary?.body || "";
+  const ready = Boolean(summary);
+  [headline, body, document.getElementById("saveRaceSummaryBtn")].forEach((input) => { input.disabled = !ready; });
+  document.getElementById("resetRaceSummaryBtn").disabled = !summary?.custom;
+  status.classList.remove("error");
+  status.textContent = !round ? "" : !ready ? "Upload results for this round first." : summary.custom ? "Edited summary." : "Written from the results.";
+}
+
+document.getElementById("saveRaceSummaryBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const { season, round, rows } = getSummaryAdminRound();
+  const status = document.getElementById("raceSummaryStatus");
+  if (!round) return;
+  const headline = document.getElementById("raceSummaryHeadline").value.trim().slice(0, RACE_SUMMARY_LIMITS.headline);
+  const body = document.getElementById("raceSummaryText").value.replace(/\r\n?/g, "\n").trim().slice(0, RACE_SUMMARY_LIMITS.body);
+  const built = buildRaceSummary(round, rows);
+  const unchanged = built && headline === built.headline && body === built.body;
+  const previous = round.summary ?? null;
+  // Saving the written text unchanged keeps it automatic; clearing both boxes goes back to it too.
+  round.summary = unchanged || (!headline && !body) ? null : { headline, body };
+  status.classList.remove("error");
+  status.textContent = "Saving…";
+  try {
+    await saveScheduleItem(round, season);
+    renderResults();
+    fillRaceSummaryEditor();
+    status.textContent = round.summary ? "Summary saved." : "Using the summary written from the results.";
+  } catch (error) {
+    round.summary = previous;
+    console.error("Could not save race summary", error);
+    status.classList.add("error");
+    status.textContent = `Could not save summary: ${error.message || String(error)}`;
+  }
+});
+
+document.getElementById("resetRaceSummaryBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const { season, round } = getSummaryAdminRound();
+  if (!round?.summary) return;
+  if (!confirm("Replace your edited summary with the one written from the results?")) return;
+  const status = document.getElementById("raceSummaryStatus");
+  const previous = round.summary;
+  round.summary = null;
+  status.classList.remove("error");
+  status.textContent = "Saving…";
+  try {
+    await saveScheduleItem(round, season);
+    renderResults();
+    fillRaceSummaryEditor();
+  } catch (error) {
+    round.summary = previous;
+    console.error("Could not reset race summary", error);
+    status.classList.add("error");
+    status.textContent = `Could not save summary: ${error.message || String(error)}`;
+  }
+});
 
 const SEASON_SELECTOR_IDS = ["scheduleSeasonSelect", "standingsSeasonSelect", "resultsSeasonSelect"];
 
@@ -4460,6 +4855,7 @@ function fillAdminForms() {
   }
   document.getElementById("raceYoutubeUrl").value =
     schedule.find((item) => item.id === uploadRoundSelect.value)?.youtubeUrl || "";
+  fillRaceSummaryEditor();
   document.getElementById("saveRaceYoutubeUrlBtn").disabled = !schedule.length;
   document.getElementById("editRoundSelect").innerHTML = opts || emptyOption;
   document.getElementById("editRoundSelect").disabled = !schedule.length;
@@ -4693,6 +5089,9 @@ function normalizeResults(raw, season = getAdminSeason()) {
           ? numberOrNull(row.qual_lap_time ?? row.qualifyingLapTime)
           : null,
         bestLapNumber: numberOrNull(row.best_lap_num ?? row.bestLapNumber),
+        gapToWinner: numberOrNull(row.interval ?? row.gapToWinner) >= 0
+          ? numberOrNull(row.interval ?? row.gapToWinner)
+          : null,
         carName: String(car).trim(),
         carClassName: String(row.car_class_name || row.carClassName || "").trim(),
         finishReason: String(row.reason_out || row.finishReason || "").trim(),
@@ -6222,6 +6621,7 @@ document.getElementById("uploadRound").addEventListener("change", () => {
   document.getElementById("raceYoutubeUrl").value = round?.youtubeUrl || "";
   document.getElementById("raceYoutubeUrlStatus").textContent = "";
   document.getElementById("raceYoutubeUrlStatus").classList.remove("error");
+  fillRaceSummaryEditor();
 });
 
 document.getElementById("saveRaceYoutubeUrlBtn").addEventListener("click", async () => {
@@ -6301,6 +6701,7 @@ document.getElementById("processUpload").addEventListener("click", async () => {
       if (eventCars.length === 1) sched.car = eventCars[0];
     }
     sched.status = "completed";
+    sched.summary = null;
     await saveScheduleItem(sched, season);
   }
   status.textContent = `Saved ${normalized.length} drivers${raceMetadata?.trackName ? ` from ${raceMetadata.trackName}` : ""}.`;

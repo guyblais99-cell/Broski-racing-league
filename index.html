@@ -722,6 +722,23 @@
                 <button type="button" class="btn ghost" id="saveRaceYoutubeUrlBtn">Save video link</button>
                 <p id="raceYoutubeUrlStatus" class="muted small" role="status"></p>
               </div>
+              <div class="race-video-admin race-summary-admin">
+                <h4>Race summary</h4>
+                <p class="muted small">Written automatically for the selected round. Edit only if you want to add something.</p>
+                <div class="form-row">
+                  <label for="raceSummaryHeadline">Headline</label>
+                  <input type="text" id="raceSummaryHeadline" maxlength="120" />
+                </div>
+                <div class="form-row">
+                  <label for="raceSummaryText">Summary</label>
+                  <textarea id="raceSummaryText" rows="8" maxlength="3000"></textarea>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn ghost" id="saveRaceSummaryBtn">Save summary</button>
+                  <button type="button" class="btn ghost" id="resetRaceSummaryBtn">Use automatic summary</button>
+                </div>
+                <p id="raceSummaryStatus" class="muted small" role="status" aria-live="polite"></p>
+              </div>
             </div>
             <div class="card">
               <h3>Points system</h3>
