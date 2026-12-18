@@ -1072,13 +1072,13 @@ main {
   letter-spacing: 0.03em;
 }
 
-.home-race-highlights .race-highlight-winner {
+.race-highlights .race-highlight-winner {
   border-color: rgba(255, 215, 0, 0.65);
   background: linear-gradient(145deg, rgba(255, 215, 0, 0.2), rgba(255, 215, 0, 0.06));
   box-shadow: 0 0 18px rgba(255, 215, 0, 0.12);
 }
 
-.home-race-highlights .race-highlight-winner > span {
+.race-highlights .race-highlight-winner > span {
   color: #ffd700;
   font-size: 0.9rem;
   font-weight: 700;
@@ -1290,6 +1290,11 @@ main {
   align-content: start;
   gap: 0.1rem;
   line-height: 1.3;
+}
+
+.race-highlight .race-highlight-names span {
+  color: var(--text);
+  font-size: inherit;
 }
 
 .race-highlight-names.is-long {
@@ -3072,7 +3077,7 @@ input[readonly] {
 }
 
 .home-heading h2,
-.home-race-highlights .race-highlights-heading h4 {
+.race-highlights-heading h4 {
   margin: 0;
   font-family: var(--display);
   font-size: clamp(1rem, 2.8vw, 1.25rem);
@@ -3459,7 +3464,7 @@ input[readonly] {
   text-decoration: none;
 }
 
-.home-race-highlights .race-highlight {
+.race-highlights .race-highlight {
   /* About 2.3 cards per view, so the next one always peeks in. */
   flex: 0 0 max(150px, calc((100% - 1.2rem) / 2.3));
   gap: 0.2rem;
@@ -3467,35 +3472,35 @@ input[readonly] {
   border-radius: 12px;
 }
 
-.home-race-highlights .race-highlight > span,
-.home-race-highlights .race-highlight-winner > span {
+.race-highlights .race-highlight > span,
+.race-highlights .race-highlight-winner > span {
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
-.home-race-highlights .race-highlight strong {
+.race-highlights .race-highlight strong {
   font-size: 1.05rem;
 }
 
-.home-race-highlights .race-highlight-gain {
+.race-highlights .race-highlight-gain {
   border-color: rgba(45, 212, 168, 0.55);
   background: linear-gradient(145deg, rgba(45, 212, 168, 0.18), rgba(45, 212, 168, 0.04));
 }
 
-.home-race-highlights .race-highlight-gain > span,
-.home-race-highlights .race-highlight-gain small {
+.race-highlights .race-highlight-gain > span,
+.race-highlights .race-highlight-gain small {
   color: var(--success);
 }
 
-.home-race-highlights .race-highlight-loss {
+.race-highlights .race-highlight-loss {
   border-color: rgba(255, 92, 92, 0.5);
   background: linear-gradient(145deg, rgba(255, 92, 92, 0.15), rgba(255, 92, 92, 0.03));
 }
 
-.home-race-highlights .race-highlight-loss > span,
-.home-race-highlights .race-highlight-loss small {
+.race-highlights .race-highlight-loss > span,
+.race-highlights .race-highlight-loss small {
   color: var(--danger);
 }
 

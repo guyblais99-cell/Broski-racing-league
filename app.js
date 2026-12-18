@@ -3364,7 +3364,7 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", vi
     if (!leaders) return;
     const winnerNames = leaders.rows.map((row) => escapeHtml(row.name)).join(", ");
     const nameList = leaders.rows.map((row) => `<span>${escapeHtml(row.name)}</span>`).join("");
-    const winnerClass = (isHome && isWinner ? " race-highlight-winner" : "") + (tone ? ` race-highlight-${tone}` : "");
+    const winnerClass = (isWinner ? " race-highlight-winner" : "") + (tone ? ` race-highlight-${tone}` : "");
     const congratulations = isHome && isWinner
       ? `<small class="race-winner-congrats">Congrats ${winnerNames} for the win!</small>`
       : "";
