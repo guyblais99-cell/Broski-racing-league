@@ -3981,15 +3981,33 @@ function renderRaceSummary(round, rows) {
 }
 
 // Short summaries show in full; longer ones show a couple of lines and a Read more button.
+// A summary drawn while its tab is hidden has no size yet, so it stays clamped until it can be measured.
 function measureRaceSummary(section) {
   const body = section.querySelector(".race-summary-body");
   const toggle = section.querySelector(".race-summary-toggle");
   if (!body || !toggle || toggle.getAttribute("aria-expanded") === "true") return;
   body.classList.add("is-clamped");
+  if (!body.clientWidth) {
+    toggle.classList.remove("hidden");
+    return;
+  }
   const overflows = body.scrollHeight > body.clientHeight + 2;
   body.classList.toggle("is-clamped", overflows);
   toggle.classList.toggle("hidden", !overflows);
 }
+
+// Measure again whenever a summary's width changes: when its tab opens, the phone turns, or the window resizes.
+const raceSummaryWidths = new WeakMap();
+const raceSummaryObserver = typeof ResizeObserver === "function"
+  ? new ResizeObserver((entries) => {
+    entries.forEach((entry) => {
+      const width = Math.round(entry.contentRect.width);
+      if (raceSummaryWidths.get(entry.target) === width) return;
+      raceSummaryWidths.set(entry.target, width);
+      measureRaceSummary(entry.target);
+    });
+  })
+  : null;
 
 function setupRaceSummaryToggles(root) {
   root.querySelectorAll(".race-summary").forEach((section) => {
@@ -4003,14 +4021,17 @@ function setupRaceSummaryToggles(root) {
       if (!expand) measureRaceSummary(section);
     });
     measureRaceSummary(section);
+    raceSummaryObserver?.observe(section);
   });
 }
 
-let raceSummaryResizeTimer = null;
-window.addEventListener("resize", () => {
-  clearTimeout(raceSummaryResizeTimer);
-  raceSummaryResizeTimer = setTimeout(() => document.querySelectorAll(".race-summary").forEach(measureRaceSummary), 150);
-});
+if (!raceSummaryObserver) {
+  let raceSummaryResizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(raceSummaryResizeTimer);
+    raceSummaryResizeTimer = setTimeout(() => document.querySelectorAll(".race-summary").forEach(measureRaceSummary), 150);
+  });
+}
 
 function getSummaryAdminRound() {
   const season = getAdminSeason();
