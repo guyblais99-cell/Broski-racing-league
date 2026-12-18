@@ -1052,6 +1052,7 @@ function refreshIdentity() {
   }
   renderNavAccount();
   applyIdentityToForms();
+  renderProtestButton();
   renderLiveryStudioLink();
   renderSettingsLink();
   if (firebaseLoadComplete || !useFirebase) {
@@ -3362,28 +3363,34 @@ function renderRaceHighlights(rows, title = "Race highlights", subtitle = "", vi
   const add = (label, leaders, detail, isWinner = false, tone = "") => {
     if (!leaders) return;
     const winnerNames = leaders.rows.map((row) => escapeHtml(row.name)).join(", ");
+    const nameList = leaders.rows.map((row) => `<span>${escapeHtml(row.name)}</span>`).join("");
     const winnerClass = (isHome && isWinner ? " race-highlight-winner" : "") + (tone ? ` race-highlight-${tone}` : "");
     const congratulations = isHome && isWinner
       ? `<small class="race-winner-congrats">Congrats ${winnerNames} for the win!</small>`
       : "";
     highlights.push(`<article class="race-highlight${winnerClass}">
       <span>${escapeHtml(label)}</span>
-      <strong>${winnerNames}</strong>
+      <strong class="race-highlight-names${leaders.rows.length > 2 ? " is-long" : ""}" tabindex="${leaders.rows.length > 2 ? "0" : "-1"}">${nameList}</strong>
       <small>${escapeHtml(detail(leaders.score))}</small>
       ${congratulations}
     </article>`);
   };
+  // Drivers who never completed a lap didn't race; drivers who retired don't get the "good" highlights.
+  const raced = (rows || []).filter((row) => row && row.lapsCompleted !== 0);
+  const finishers = raced.filter((row) => !row.finishReason || /^running$/i.test(row.finishReason));
+  rows = raced;
   add("Race winner", getRaceLeaders(rows, (row) => row.position, "min"), () => "1st place", true);
   // Good highlights (green) first, then the bad ones (red).
-  const gainers = getRaceLeaders(rows, (row) => row.positionsGained, "max");
+  const gainers = getRaceLeaders(finishers, (row) => row.positionsGained, "max");
   if (gainers?.score > 0) add("Most positions gained", gainers, (score) => `+${score} places`, false, "gain");
   add("Fastest lap", getRaceLeaders(rows, (row) => row.bestLapTime, "min"), formatLapTime, false, "gain");
-  add("Fewest incidents", getRaceLeaders(rows, (row) => row.incidents, "min"), (score) => `${score} incidents`, false, "gain");
+  add("Fewest incidents", getRaceLeaders(finishers, (row) => row.incidents, "min"), (score) => `${score} incidents`, false, "gain");
   const positionsLost = getRaceLeaders(rows, (row) => row.positionsGained, "min");
   if (positionsLost?.score < 0) {
     add("Most positions lost", positionsLost, (score) => `${Math.abs(score)} places`, false, "loss");
   }
-  add("Most incidents", getRaceLeaders(rows, (row) => row.incidents), (score) => `${score} incidents`, false, "loss");
+  const mostIncidents = getRaceLeaders(rows, (row) => row.incidents);
+  if (mostIncidents?.score > 0) add("Most incidents", mostIncidents, (score) => `${score} incidents`, false, "loss");
   const headingActions = isHome
     ? `<div class="race-highlights-actions">${renderSeeResultsLink(videoRound)}${videoRound ? renderRaceVideoLink(videoRound) : ""}</div>`
     : videoRound ? renderRaceVideoLink(videoRound) : "";
@@ -3528,6 +3535,13 @@ function finishHighlightDrag(event) {
   setTimeout(() => grid.removeEventListener("click", swallowClick, { capture: true }), 0);
 }
 window.addEventListener("resize", refreshHighlightCarousels);
+
+// A long list of names fades at the bottom until it's scrolled to the end.
+document.addEventListener("scroll", (event) => {
+  const list = event.target;
+  if (!(list instanceof Element) || !list.matches(".race-highlight-names.is-long")) return;
+  list.classList.toggle("at-end", list.scrollTop + list.clientHeight >= list.scrollHeight - 2);
+}, { capture: true, passive: true });
 
 document.addEventListener("pointerup", finishHighlightDrag);
 document.addEventListener("pointercancel", finishHighlightDrag);
@@ -5536,7 +5550,18 @@ function updateAdminProtestControls() {
     `${(data.protests || []).length} ${(data.protests || []).length === 1 ? "protest" : "protests"}`;
 }
 
+// Only league members (and admins) can file a protest, so visitors don't see the button.
+function canFileProtest() {
+  return !useFirebase || isMemberSignedIn() || isFirebaseAdmin(authUser);
+}
+
+function renderProtestButton() {
+  const button = document.getElementById("openProtestBtn");
+  if (button) button.hidden = !canFileProtest();
+}
+
 function openProtestDialog() {
+  if (!canFileProtest()) return;
   const season = getSeasonById(selectedSeasonId);
   const roundSelect = document.getElementById("protestRound");
   const rounds = (season?.schedule || []).slice().sort((a, b) => a.round - b.round);
@@ -5544,6 +5569,7 @@ function openProtestDialog() {
     `<option value="${escapeHtml(round.id)}">R${round.round} · ${escapeHtml(round.track)}</option>`
   ).join("");
   roundSelect.disabled = rounds.length === 0;
+  if (rounds.some((round) => round.id === selectedRoundId)) roundSelect.value = selectedRoundId;
   const needsAccount = useFirebase && !isMemberSignedIn() && !isFirebaseAdmin(authUser);
   document.querySelector('#protestForm [type="submit"]').disabled = needsAccount;
   applyIdentityToForms();
@@ -5594,6 +5620,7 @@ function renderLiveryStudioLink() {
 
 function refreshAll() {
   renderLiveryStudioLink();
+  renderProtestButton();
   renderAbout();
   introVideo?.refresh();
   renderHome();
