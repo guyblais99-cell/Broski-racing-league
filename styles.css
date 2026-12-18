@@ -806,18 +806,21 @@ main {
   gap: 0.3rem;
   padding: 0.28rem 0.7rem 0.28rem 0.55rem;
   font-size: 0.78rem;
-  color: #8fb3ff;
-  border-color: rgba(24, 119, 242, 0.45);
+  color: #ffb27a;
+  border-color: rgba(255, 138, 61, 0.45);
 }
 
 .btn.share-race-btn:hover {
-  background: rgba(24, 119, 242, 0.14);
+  background: rgba(255, 138, 61, 0.12);
 }
 
 .share-race-btn svg {
-  width: 0.95rem;
-  height: 0.95rem;
+  width: 0.9rem;
+  height: 0.9rem;
   fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 
 /* The race a shared link opened. */

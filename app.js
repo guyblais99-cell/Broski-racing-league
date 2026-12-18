@@ -3286,9 +3286,9 @@ function renderSchedule() {
       <td data-label="Status"><div class="schedule-status">
         <span class="badge ${s.status}">${s.status}</span>
         ${canShare ? `<button type="button" class="btn small ghost share-race-btn" data-season-id="${escapeHtml(seasonId)}"
-          data-race-id="${escapeHtml(s.id)}" title="Share this race on Facebook" aria-label="Share round ${s.round} on Facebook">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9h3V5.5h-3c-2.3 0-4 1.8-4 4.1V12H7.5v3.5H10V22h3.6v-6.5h3l.5-3.5h-3.5V9.8c0-.5.3-.8.4-.8z"/></svg>
-          Share
+          data-race-id="${escapeHtml(s.id)}" title="Share a link to this race" aria-label="Share round ${s.round}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+          <span class="share-race-label">Share</span>
         </button>` : ""}
       </div></td>
     </tr>`
@@ -3296,10 +3296,10 @@ function renderSchedule() {
     .join("");
 }
 
-// ---------- Sharing a race on Facebook ----------
-// The link goes to /race/{season}/{race} (api/race.js on Vercel), which gives Facebook the race's
-// title, details, and picture, then sends people to the race here. "v" changes when the details do,
-// so Facebook fetches a fresh preview instead of reusing an old one.
+// ---------- Sharing a race ----------
+// The link goes to /race/{season}/{race} (api/race.js on Vercel), whose preview tags give Facebook,
+// Discord, Messenger, WhatsApp, texts and others the race's title, details, and picture; it then
+// sends people to the race here. "v" changes when the details do, so apps fetch a fresh preview.
 
 function raceShareVersion(season, race) {
   const text = JSON.stringify([
@@ -3319,16 +3319,47 @@ function raceShareUrl(seasonId, raceId) {
   return new URL(`${path}?v=${raceShareVersion(season, race)}`, location.origin).href;
 }
 
-document.getElementById("scheduleTable").addEventListener("click", (event) => {
+function raceShareTitle(seasonId, raceId) {
+  const season = seasonId === data.activeSeasonId ? { ...getSeasonById(seasonId), ...data } : getSeasonById(seasonId);
+  const race = season?.schedule?.find((item) => item.id === raceId);
+  if (!race) return data.leagueName || "Broski Racing League";
+  const rounds = season.schedule.length;
+  return `${data.leagueName || "Broski Racing League"}: Round ${race.round}${rounds ? ` of ${rounds}` : ""} at ${race.track}`;
+}
+
+function flashShareLabel(button, text) {
+  const label = button.querySelector(".share-race-label");
+  if (!label) return;
+  label.textContent = text;
+  clearTimeout(button.shareLabelTimer);
+  button.shareLabelTimer = setTimeout(() => { label.textContent = "Share"; }, 2000);
+}
+
+// Phones (and some computers) open their own share menu, listing every app that can take a link.
+// Elsewhere the link is copied, to paste into Discord, Facebook, a text, or anywhere else.
+document.getElementById("scheduleTable").addEventListener("click", async (event) => {
   const button = event.target instanceof Element ? event.target.closest(".share-race-btn") : null;
   if (!button) return;
-  const url = raceShareUrl(button.dataset.seasonId, button.dataset.raceId);
+  const { seasonId, raceId } = button.dataset;
+  const url = raceShareUrl(seasonId, raceId);
   if (!url) return;
-  const facebook = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
-  // "noopener" would make window.open return null, so the opener link is cut by hand.
-  const opened = window.open(facebook, "_blank", "width=640,height=720");
-  if (opened) opened.opener = null;
-  else location.href = facebook;
+  const shareData = { title: raceShareTitle(seasonId, raceId), url };
+  if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
+    try {
+      await navigator.share(shareData);
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      console.error("The share menu didn't open; copying the link instead", error);
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    flashShareLabel(button, "Link copied");
+  } catch (error) {
+    console.error("Could not copy the race link", error);
+    prompt("Copy this link to share the race:", url);
+  }
 });
 
 function readSharedRaceLink() {
