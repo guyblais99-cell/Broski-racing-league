@@ -3656,11 +3656,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
         .map(
           (r) => {
             const gainClass = r.positionsGained > 0 ? "race-gain" : r.positionsGained < 0 ? "race-loss" : "";
-            const carName = r.carName || r.carClassName || "–";
-            const carClassName = r.carName && r.carClassName &&
-              r.carName.toLowerCase() !== r.carClassName.toLowerCase()
-              ? r.carClassName
-              : "";
+            const carName = r.carName || "–";
             const bestNLap = r.bestNLapTime == null
               ? "–"
               : `${formatLapTime(r.bestNLapTime)}${r.bestNLapCount != null ? ` / ${r.bestNLapCount} laps` : ""}`;
@@ -3693,7 +3689,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           <td data-label="Qualifying lap">${formatLapTime(r.qualifyingLapTime)}</td>
           <td data-label="iRacing champ pts">${r.iracingChampPoints ?? "–"}</td>
           <td data-label="iRacing league pts">${r.iracingLeaguePoints ?? "–"}</td>
-          <td data-label="Car">${escapeHtml(carName)}${carClassName ? `<small class="race-row-secondary">${escapeHtml(carClassName)}</small>` : ""}</td>
+          <td data-label="Car">${escapeHtml(carName)}</td>
           <td data-label="Result">${escapeHtml(r.finishReason || "–")}</td>
         </tr>`;
           }
