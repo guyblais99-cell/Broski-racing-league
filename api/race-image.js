@@ -4,7 +4,7 @@ import { describeRace, loadSharedRace, readShareIds } from "./_race.js";
 import { findTrack } from "../track-maps.js";
 import { firebaseConfig } from "../firebase-config.js";
 
-export const config = { runtime: "edge" };
+// A Node.js function, not Edge: the image library is larger than the Edge size limit on the free plan.
 
 const WIDTH = 1200;
 const HEIGHT = 630;
@@ -69,7 +69,7 @@ function fitTrackSize(text) {
   return 62;
 }
 
-export default async function handler(request) {
+export async function GET(request) {
   const url = new URL(request.url);
   const origin = url.origin;
   const [race, fonts, banner] = await Promise.all([
