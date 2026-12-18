@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/race/:season/:race", "destination": "/api/race?s=:season&r=:race" }
+  ]
+}

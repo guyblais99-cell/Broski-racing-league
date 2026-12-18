@@ -1,0 +1,9 @@
+{
+  "name": "broski-racing-league",
+  "private": true,
+  "type": "module",
+  "description": "Static site; the only dependency is for the race share pictures made by api/race-image.js on Vercel.",
+  "dependencies": {
+    "@vercel/og": "^1.4.0"
+  }
+}

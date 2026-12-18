@@ -391,6 +391,8 @@ let unsubDailyMessage = null;
 // Poll id -> unsubscribe, one vote listener per poll on the home page.
 let unsubDailyVotes = new Map();
 let selectedSeasonId = null;
+// The race a shared link opened, highlighted on the Schedule for a few seconds.
+let sharedRaceHighlightId = null;
 let adminSeasonId = null;
 let hubReadTopic = "";
 let hubSeenMessageIds = new Set();
@@ -3268,20 +3270,102 @@ function renderSchedule() {
       `<tr><td colspan="5" class="muted">No races are scheduled for this season yet.</td></tr>`;
     return;
   }
+  // Share links need the season's stored copy on the server, so only Firebase seasons get a Share button.
+  const seasonId = selectedSeasonId || data.activeSeasonId;
+  const canShare = useFirebase && Boolean(seasonId);
   document.querySelector("#scheduleTable tbody").innerHTML = rounds
     .slice()
     .sort((a, b) => a.round - b.round)
     .map(
-      (s) => `<tr>
+      (s) => `<tr data-race-id="${escapeHtml(s.id)}" class="${s.id === sharedRaceHighlightId ? "shared-race" : ""}">
       <td data-label="Round">R${s.round}</td><td data-label="Date &amp; time">${formatRaceDateTime(s)}</td>
       <td data-label="Track"><div class="schedule-track-details">
         <strong>${escapeHtml(s.track)}</strong><span>${escapeHtml(s.config || "")}</span>
       </div></td>
       <td data-label="Cars">${escapeHtml(formatSeasonCars(season))}</td>
-      <td data-label="Status"><span class="badge ${s.status}">${s.status}</span></td>
+      <td data-label="Status"><div class="schedule-status">
+        <span class="badge ${s.status}">${s.status}</span>
+        ${canShare ? `<button type="button" class="btn small ghost share-race-btn" data-season-id="${escapeHtml(seasonId)}"
+          data-race-id="${escapeHtml(s.id)}" title="Share this race on Facebook" aria-label="Share round ${s.round} on Facebook">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9h3V5.5h-3c-2.3 0-4 1.8-4 4.1V12H7.5v3.5H10V22h3.6v-6.5h3l.5-3.5h-3.5V9.8c0-.5.3-.8.4-.8z"/></svg>
+          Share
+        </button>` : ""}
+      </div></td>
     </tr>`
     )
     .join("");
+}
+
+// ---------- Sharing a race on Facebook ----------
+// The link goes to /race/{season}/{race} (api/race.js on Vercel), which gives Facebook the race's
+// title, details, and picture, then sends people to the race here. "v" changes when the details do,
+// so Facebook fetches a fresh preview instead of reusing an old one.
+
+function raceShareVersion(season, race) {
+  const text = JSON.stringify([
+    season?.label || season?.seasonLabel, normalizeSeasonCars(season?.cars), season?.schedule?.length,
+    race.round, race.track, race.config, race.startAt || race.date, race.status
+  ]);
+  let hash = 0;
+  for (const char of text) hash = (Math.imul(hash, 31) + char.codePointAt(0)) | 0;
+  return (hash >>> 0).toString(36);
+}
+
+function raceShareUrl(seasonId, raceId) {
+  const season = seasonId === data.activeSeasonId ? { ...getSeasonById(seasonId), ...data } : getSeasonById(seasonId);
+  const race = season?.schedule?.find((item) => item.id === raceId);
+  if (!race) return "";
+  const path = `/race/${encodeURIComponent(seasonId)}/${encodeURIComponent(raceId)}`;
+  return new URL(`${path}?v=${raceShareVersion(season, race)}`, location.origin).href;
+}
+
+document.getElementById("scheduleTable").addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest(".share-race-btn") : null;
+  if (!button) return;
+  const url = raceShareUrl(button.dataset.seasonId, button.dataset.raceId);
+  if (!url) return;
+  const facebook = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
+  // "noopener" would make window.open return null, so the opener link is cut by hand.
+  const opened = window.open(facebook, "_blank", "width=640,height=720");
+  if (opened) opened.opener = null;
+  else location.href = facebook;
+});
+
+function readSharedRaceLink() {
+  const params = new URLSearchParams(location.search);
+  const seasonId = params.get("season");
+  const raceId = params.get("race");
+  return seasonId && raceId ? { seasonId, raceId } : null;
+}
+
+// Someone who followed a shared link skips the login screen: members who are signed in stay
+// themselves, and everyone else comes in as a visitor.
+async function enterFromSharedRaceLink(link) {
+  if (link && useFirebase && !authUser && !visitorName) await startVisitorSession();
+}
+
+function openSharedRace(link) {
+  if (!link) return false;
+  history.replaceState({ section: "schedule" }, "", `${location.pathname}#schedule`);
+  const season = data.seasons.find((item) => item.id === link.seasonId);
+  if (!season) return false;
+  selectedSeasonId = season.id;
+  selectedRoundId = null;
+  sharedRaceHighlightId = link.raceId;
+  syncSeasonSelectors();
+  renderSchedule();
+  renderStandings();
+  renderResults();
+  showSection("schedule");
+  setTimeout(() => {
+    const row = document.querySelector(`#scheduleTable tr[data-race-id="${CSS.escape(link.raceId)}"]`);
+    row?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 400);
+  setTimeout(() => {
+    sharedRaceHighlightId = null;
+    document.querySelectorAll("#scheduleTable tr.shared-race").forEach((row) => row.classList.remove("shared-race"));
+  }, 8000);
+  return true;
 }
 
 function renderStandings() {
@@ -7388,13 +7472,16 @@ window.addEventListener("scroll", () => {
 loadVisitorName();
 initAuthGate();
 showCachedHomeBanner();
-initFirebase().then(() => {
+const sharedRaceLink = readSharedRaceLink();
+initFirebase().then(async () => {
   refreshHomeBanner();
   refreshAll();
+  await enterFromSharedRaceLink(sharedRaceLink);
   refreshIdentity();
+  if (openSharedRace(sharedRaceLink)) return;
   showSection("home");
-  if (location.hash !== "#home") {
-    history.replaceState({ section: "home" }, "", "#home");
+  if (location.hash !== "#home" || location.search) {
+    history.replaceState({ section: "home" }, "", `${location.pathname}#home`);
   }
 }).finally(() => {
   document.getElementById("appLoadingScreen").classList.add("hidden");
