@@ -297,7 +297,8 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 40
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 500
-        && notInFuture(request.resource.data.ts)
+        // The app stamps chat with the server's clock (serverTimestamp), which can't be set in the future.
+        && (request.resource.data.ts == request.time || notInFuture(request.resource.data.ts))
         && (request.resource.data.text.size() > 0 || 'thumb' in request.resource.data)
         && (!('thumb' in request.resource.data) || isChatJpeg(request.resource.data.thumb, 80000))
         && (!('topic' in request.resource.data)
