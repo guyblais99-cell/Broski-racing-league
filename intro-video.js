@@ -460,14 +460,6 @@ export function createIntroVideo(api) {
     x.fillRect(X, Y, w, h);
     x.textAlign = "center";
     x.textBaseline = "middle";
-    x.fillStyle = col;
-    x.font = DISPLAY(Math.min(w * 0.42, h * 0.28));
-    if (img) {
-      x.shadowColor = "rgba(0,0,0,.9)";
-      x.shadowBlur = 18;
-    }
-    x.fillText(item.big, X + w / 2, Y + h * 0.3, w * 0.86);
-    x.shadowBlur = 0;
     const ta = Math.max(0, Math.min(1, (h - 250) / 200));
     if (ta > 0) {
       x.globalAlpha = alpha * ta;
