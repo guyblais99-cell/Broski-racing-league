@@ -1868,6 +1868,15 @@ textarea {
   gap: 0.55rem;
 }
 
+.season-order-row {
+  align-items: center;
+  margin-bottom: 0.55rem;
+}
+
+.season-order-row #seasonOrderContext {
+  flex: 1 1 8rem;
+}
+
 .season-setup-restore {
   display: flex;
   align-items: center;

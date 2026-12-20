@@ -773,6 +773,11 @@
                     <label for="editSeasonLabel">Season name</label>
                     <input type="text" id="editSeasonLabel" maxlength="80" />
                   </div>
+                  <div class="season-setup-actions season-order-row">
+                    <span class="muted small" id="seasonOrderContext"></span>
+                    <button type="button" class="btn small ghost" id="moveSeasonEarlierBtn">Move earlier</button>
+                    <button type="button" class="btn small ghost" id="moveSeasonLaterBtn">Move later</button>
+                  </div>
                   <div class="season-setup-actions">
                     <button type="button" class="btn primary" id="saveSelectedSeasonBtn">Save season name</button>
                     <button type="button" class="btn danger" id="deleteSelectedSeasonBtn">Delete selected season</button>
@@ -1114,7 +1119,7 @@
             </div>
             <div class="card" id="introImages">
               <h3>Card images</h3>
-              <p class="muted small">Optional pictures shown inside the season and race cards. Saved on this device only.</p>
+              <p class="muted small">Optional pictures shown inside the season and race cards. Races show their track map until you upload one. Saved on this device only.</p>
               <h4 class="intro-image-heading">Seasons</h4>
               <div class="intro-image-list" id="introSeasonImages"></div>
               <h4 class="intro-image-heading">Races in this season</h4>

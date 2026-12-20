@@ -1,6 +1,8 @@
 // Admin "Intro video": an animated season roadmap built from the league's schedule
 // and uploaded race results, exportable as an MP4 (or WebM where MP4 isn't available).
 
+import { trackMapPath } from "./track-maps.js";
+
 const STORE_KEY = "broski_intro_video_v1";
 const W = 1920;
 const H = 1080;
@@ -115,6 +117,81 @@ export function createIntroVideo(api) {
   const seasonImageKey = (item) => `s:${item.id}`;
   const raceImageKey = (race) => `r:${SEASON?.id}:${race.id}`;
   const imageFor = (key) => IMAGES.get(key)?.img || null;
+
+  // ---------- default race art: the track outline on a dark, glowing backdrop ----------
+  // Drawn with Path2D (not an SVG image) so the canvas stays exportable.
+  const ART_W = 300;
+  const ART_H = 660;
+  const RACE_ART = new Map();
+  function raceArt(race) {
+    const track = race.round.track || "";
+    const config = race.round.config || "";
+    const key = `${track}|${config}`;
+    if (RACE_ART.has(key)) return RACE_ART.get(key);
+    const c = document.createElement("canvas");
+    c.width = ART_W;
+    c.height = ART_H;
+    const g = c.getContext("2d");
+    const bg = g.createLinearGradient(0, 0, 0, ART_H);
+    bg.addColorStop(0, "#14306a");
+    bg.addColorStop(0.5, "#0a1733");
+    bg.addColorStop(1, "#04080f");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, ART_W, ART_H);
+    // The map sits in the lower part of the card, under the round number and date.
+    const cy = ART_H * 0.64;
+    const glow = g.createRadialGradient(ART_W / 2, cy, 10, ART_W / 2, cy, ART_W * 0.95);
+    glow.addColorStop(0, "rgba(70,140,255,.55)");
+    glow.addColorStop(1, "rgba(70,140,255,0)");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, ART_W, ART_H);
+    // Diagonal speed stripes.
+    g.save();
+    g.strokeStyle = "rgba(255,255,255,.045)";
+    g.lineWidth = 9;
+    for (let d = -ART_H; d < ART_W + ART_H; d += 26) {
+      g.beginPath();
+      g.moveTo(d, 0);
+      g.lineTo(d - ART_H * 0.6, ART_H);
+      g.stroke();
+    }
+    g.restore();
+    // A faint chequered strip along the bottom.
+    const sq = 15;
+    g.fillStyle = "rgba(255,255,255,.14)";
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col * sq < ART_W; col++) {
+        if ((row + col) % 2 === 0) g.fillRect(col * sq, ART_H - (2 - row) * sq, sq, sq);
+      }
+    }
+    const map = trackMapPath(track, config);
+    if (map) {
+      try {
+        const path = new Path2D(map);
+        const scale = (ART_W - 16) / 200;
+        g.save();
+        g.translate(8, cy - (125 * scale) / 2);
+        g.scale(scale, scale);
+        g.lineJoin = "round";
+        g.lineCap = "round";
+        g.shadowColor = "rgba(150,195,255,.9)";
+        g.shadowBlur = 18;
+        g.strokeStyle = "rgba(255,255,255,.95)";
+        g.lineWidth = 7;
+        g.stroke(path);
+        g.shadowBlur = 0;
+        g.strokeStyle = "#161d29";
+        g.lineWidth = 2;
+        g.stroke(path);
+        g.restore();
+      } catch {
+        // Unreadable outline: keep the plain backdrop.
+      }
+    }
+    const art = { img: c, url: c.toDataURL("image/jpeg", 0.85), hasMap: !!map };
+    RACE_ART.set(key, art);
+    return art;
+  }
 
   // ---------- league data → video model ----------
   const shortDate = (race) => {
@@ -346,9 +423,11 @@ export function createIntroVideo(api) {
 
   // Draw an image to cover the rect (cropping the overflow); the caller clips.
   function drawCover(img, X, Y, w, h) {
-    const s = Math.max(w / img.naturalWidth, h / img.naturalHeight);
-    const dw = img.naturalWidth * s;
-    const dh = img.naturalHeight * s;
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    const s = Math.max(w / iw, h / ih);
+    const dw = iw * s;
+    const dh = ih * s;
     x.drawImage(img, X + (w - dw) / 2, Y + (h - dh) / 2, dw, dh);
   }
 
@@ -594,13 +673,17 @@ export function createIntroVideo(api) {
         x.roundRect(X, gm.Y0, gm.W0, gm.H0, 24);
         x.fillStyle = hit ? "rgba(255,207,61,.14)" : "rgba(11,22,48,.55)";
         x.fill();
-        const img = imageFor(raceImageKey(race));
+        // An uploaded picture, else the track map.
+        const uploaded = imageFor(raceImageKey(race));
+        const img = uploaded || raceArt(race).img;
         if (img) {
           // The path survives save/restore, so the outline below still strokes this tile.
           x.save();
           x.clip();
           drawCover(img, X, gm.Y0, gm.W0, gm.H0);
-          x.fillStyle = hit ? "rgba(40,30,0,.35)" : "rgba(3,8,18,.5)";
+          x.fillStyle = hit
+            ? (uploaded ? "rgba(40,30,0,.35)" : "rgba(60,45,0,.25)")
+            : (uploaded ? "rgba(3,8,18,.5)" : "rgba(3,8,18,.3)");
           x.fillRect(X, gm.Y0, gm.W0, gm.H0);
           x.restore();
         }
@@ -618,11 +701,11 @@ export function createIntroVideo(api) {
         }
         x.fillStyle = textCol;
         x.font = DISPLAY(gm.W0 * 0.36);
-        x.fillText(`R${race.round.round}`, X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.36, gm.W0 - 10);
+        x.fillText(`R${race.round.round}`, X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.2, gm.W0 - 10);
         x.font = F(Math.min(20, gm.W0 * 0.2));
         x.fillStyle = hit ? "#fff" : "#8fb4f0";
-        x.fillText(shortDate(race.round), X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.62, gm.W0 - 10);
-        if (race.done) x.fillText("✓", X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.82);
+        x.fillText(shortDate(race.round), X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.37, gm.W0 - 10);
+        if (race.done) x.fillText("✓", X + gm.W0 / 2, gm.Y0 + gm.H0 * 0.89);
         x.restore();
         x.save();
         x.textAlign = "center";
@@ -798,11 +881,13 @@ export function createIntroVideo(api) {
   }
 
   function renderImageRows() {
-    const row = (key, label) => {
+    // fallback: the default art shown until a picture is uploaded.
+    const row = (key, label, fallback = "") => {
       const entry = IMAGES.get(key);
       const k = api.escapeHtml(key);
+      const thumb = entry?.url || fallback;
       return `<div class="intro-image-row">
-        <span class="intro-image-thumb">${entry ? `<img src="${entry.url}" alt="" />` : ""}</span>
+        <span class="intro-image-thumb">${thumb ? `<img src="${thumb}" alt="" />` : ""}</span>
         <span class="intro-image-label">${api.escapeHtml(label)}</span>
         <label class="btn small ghost">${entry ? "Replace" : "Upload"}<input type="file" accept="image/*" hidden data-image-key="${k}" /></label>
         ${entry ? `<button type="button" class="btn small ghost" data-image-remove="${k}">Remove</button>` : ""}
@@ -810,7 +895,7 @@ export function createIntroVideo(api) {
     };
     $("introSeasonImages").innerHTML = ITEMS.map((item) => row(seasonImageKey(item), `${item.big} · ${item.name}`)).join("");
     $("introRaceImages").innerHTML = RACES.length
-      ? RACES.map((race) => row(raceImageKey(race), `R${race.round.round} · ${race.round.track || ""}`)).join("")
+      ? RACES.map((race) => row(raceImageKey(race), `R${race.round.round} · ${race.round.track || ""}`, raceArt(race).url)).join("")
       : '<span class="muted small">No races in this season yet.</span>';
   }
 

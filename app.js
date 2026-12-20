@@ -594,6 +594,32 @@ function getSeasonCreatedAt(season) {
   return season.createdAt?.toMillis?.() || Number(season.createdAt) || 0;
 }
 
+// Season order (Season 1, 2, …) follows createdAt, oldest first.
+function seasonsOldestFirst() {
+  return (data.seasons || []).slice().sort((a, b) => getSeasonCreatedAt(a) - getSeasonCreatedAt(b));
+}
+
+// Moves a season one slot earlier (-1) or later (+1) by handing out the existing createdAt times
+// in the new order. Returns the seasons whose time changed, with their previous values.
+function reorderSeason(season, step) {
+  const order = seasonsOldestFirst();
+  const from = order.indexOf(season);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= order.length) return [];
+  const times = order.map(getSeasonCreatedAt);
+  [order[from], order[to]] = [order[to], order[from]];
+  const changed = [];
+  order.forEach((item, i) => {
+    // Keep times strictly increasing so seasons that shared a time still sort as shown.
+    if (i > 0 && times[i] <= times[i - 1]) times[i] = times[i - 1] + 1;
+    if (getSeasonCreatedAt(item) !== times[i]) {
+      changed.push({ season: item, previous: item.createdAt });
+      item.createdAt = times[i];
+    }
+  });
+  return changed;
+}
+
 function getSeasonById(id) {
   return data.seasons.find((season) => season.id === id) || data.seasons.find((season) => season.id === data.activeSeasonId);
 }
@@ -5055,6 +5081,12 @@ function fillAdminForms() {
     season ? `Editing ${season.label}.` : "Add a season before editing season details.";
   document.getElementById("saveSelectedSeasonBtn").disabled = !season;
   document.getElementById("deleteSelectedSeasonBtn").disabled = !season;
+  const order = seasonsOldestFirst();
+  const slot = season ? order.indexOf(season) : -1;
+  document.getElementById("seasonOrderContext").textContent =
+    slot >= 0 ? `Season ${slot + 1} of ${order.length}` : "";
+  document.getElementById("moveSeasonEarlierBtn").disabled = slot <= 0;
+  document.getElementById("moveSeasonLaterBtn").disabled = slot < 0 || slot >= order.length - 1;
   const restoreDemoButton = document.getElementById("restoreDemoSeasonBtn");
   restoreDemoButton.disabled = data.seasons.some((item) => item.id === DEMO_SEASON_ID);
   restoreDemoButton.textContent = restoreDemoButton.disabled
@@ -6226,6 +6258,27 @@ document.getElementById("saveSelectedSeasonBtn").addEventListener("click", async
   fillAdminForms();
   alert("Season name saved.");
 });
+
+async function moveAdminSeason(step) {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const season = getAdminSeason();
+  if (!season) return alert("Choose a season in Admin first.");
+  syncActiveSeason();
+  const changed = reorderSeason(season, step);
+  if (!changed.length) return;
+  try {
+    for (const { season: item } of changed) await saveAdminSeason(item);
+  } catch (error) {
+    changed.forEach(({ season: item, previous }) => { item.createdAt = previous; });
+    fillAdminForms();
+    console.error("Could not reorder seasons", error);
+    return alert(`Could not move season: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  refreshAll();
+  fillAdminForms();
+}
+document.getElementById("moveSeasonEarlierBtn").addEventListener("click", () => moveAdminSeason(-1));
+document.getElementById("moveSeasonLaterBtn").addEventListener("click", () => moveAdminSeason(1));
 
 document.getElementById("deleteSelectedSeasonBtn").addEventListener("click", async () => {
   if (useFirebase && !adminUser) return alert("Login required.");

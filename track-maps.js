@@ -61,6 +61,12 @@ export function trackConfigs(name) {
   return findTrack(name)?.configs || [];
 }
 
+// The outline's SVG path data (200 × 125 viewBox), or "" for a track that isn't in the list.
+export function trackMapPath(name, config) {
+  const track = findTrack(name);
+  return track?.configMaps?.[config] || track?.map || "";
+}
+
 // Inline SVG outline for the track (or for the configuration, where it is a separate circuit),
 // or "" for a track that isn't in the list.
 export function trackMapSvg(name, config) {
