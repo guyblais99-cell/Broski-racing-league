@@ -4979,21 +4979,24 @@ input[readonly] {
   z-index: 2;
 }
 
+.rv-finish[hidden],
+.rv-start[hidden],
+.rv-lap-marker[hidden] { display: none; }
+
 .rv-finish {
-  top: 34px;
   height: 10px;
+  transform: translateY(50%);
   background: repeating-linear-gradient(90deg, #fff 0 10px, #111827 10px 20px);
 }
 
 .rv-start {
-  bottom: 36px;
   border-top: 2px dashed rgba(255, 255, 255, 0.4);
 }
 
-.rv-finish-label,
-.rv-start-label {
+.rv-line-label {
   position: absolute;
   left: 50%;
+  bottom: calc(100% + 4px);
   transform: translateX(-50%);
   font-size: 10px;
   font-weight: 800;
@@ -5001,17 +5004,21 @@ input[readonly] {
   background: rgba(11, 14, 20, 0.85);
   padding: 2px 8px;
   border-radius: 4px;
-  z-index: 3;
+  color: #fff;
+  white-space: nowrap;
 }
 
-.rv-finish-label { top: 12px; color: #fff; }
-.rv-start-label { bottom: 12px; color: var(--muted); }
+.rv-start .rv-line-label {
+  bottom: auto;
+  top: 4px;
+  color: var(--muted);
+}
 
 .rv-lap-marker {
   position: absolute;
   left: 0;
   right: 0;
-  border-top: 1px dotted rgba(255, 255, 255, 0.1);
+  border-top: 1px dotted rgba(255, 255, 255, 0.14);
   pointer-events: none;
   z-index: 1;
 }
@@ -5022,7 +5029,8 @@ input[readonly] {
   top: -13px;
   font-size: 9px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.3);
+  white-space: nowrap;
 }
 
 .rv-lane {
@@ -5131,7 +5139,108 @@ input[readonly] {
   pointer-events: none;
 }
 
-.rv-track.compact .rv-tag { display: none; }
+.rv-gap {
+  position: absolute;
+  bottom: -25px;
+  font-size: 8px;
+  font-weight: 700;
+  color: #94a3b8;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Within a second of the car ahead: a fight for the position. */
+.rv-car.battle .rv-gap { color: var(--warning); }
+.rv-car.battle:not(.leader):not(.incident):not(.pitting) {
+  border-color: rgba(245, 197, 66, 0.75);
+}
+
+/* Wide screens: the race runs left to right, one row per car. */
+.rv-track.horizontal .rv-finish,
+.rv-track.horizontal .rv-start,
+.rv-track.horizontal .rv-lap-marker {
+  left: auto;
+  right: auto;
+  top: 0;
+  bottom: 0;
+}
+
+.rv-track.horizontal .rv-finish {
+  height: auto;
+  width: 10px;
+  transform: translateX(-50%);
+  background: repeating-linear-gradient(0deg, #fff 0 10px, #111827 10px 20px);
+}
+
+.rv-track.horizontal .rv-start {
+  border-top: 0;
+  border-left: 2px dashed rgba(255, 255, 255, 0.4);
+}
+
+.rv-track.horizontal .rv-line-label {
+  left: auto;
+  right: calc(100% + 4px);
+  bottom: auto;
+  top: 4px;
+  transform: none;
+}
+
+.rv-track.horizontal .rv-start .rv-line-label {
+  right: auto;
+  left: 6px;
+}
+
+.rv-track.horizontal .rv-lap-marker {
+  border-top: 0;
+  border-left: 1px dotted rgba(255, 255, 255, 0.14);
+}
+
+.rv-track.horizontal .rv-lap-marker span {
+  left: 4px;
+  top: auto;
+  bottom: 4px;
+}
+
+.rv-track.horizontal .rv-lane {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: auto;
+  border-right: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.rv-track.horizontal .rv-car {
+  width: 40px;
+  height: var(--rv-car-w);
+  transform: translate(-50%, -50%);
+}
+
+.rv-track.horizontal .rv-car::before,
+.rv-track.horizontal .rv-car::after {
+  width: auto;
+  height: 60%;
+}
+
+.rv-track.horizontal .rv-car::before { top: auto; right: 4px; width: 7px; }
+.rv-track.horizontal .rv-car::after { bottom: auto; left: 3px; width: 4px; }
+
+.rv-track.horizontal .rv-tag {
+  bottom: auto;
+  right: calc(100% + 4px);
+}
+
+.rv-track.horizontal .rv-gap,
+.rv-track.horizontal .rv-badge {
+  bottom: auto;
+  top: auto;
+  left: calc(100% + 4px);
+}
+
+.rv-track.compact .rv-tag,
+.rv-track.compact .rv-gap { display: none; }
 .rv-track.compact .rv-pill { font-size: 8px; padding: 1px 2px; }
 
 .rv-tooltip {

@@ -145,12 +145,35 @@ function buildLapCars(rows, chart) {
       const b = points.find(([l]) => l === lap)?.[1];
       return a != null && b != null ? toT((a + b) / 2) : null;
     };
+    car.crossings = new Map(points);
+    // The last lap line this car crossed by race time `time`.
+    car.lastLapBy = (time) => {
+      let lap = null;
+      for (const [l, crossed] of points) if (crossed <= time) lap = l;
+      return lap;
+    };
     if (driver) {
       car.incidentTimes = driver.inc.map(lapMid).filter((v) => v != null);
       car.pitTimes = driver.pit.map((lap) => toT(points.find(([l]) => l === lap)?.[1] ?? NaN)).filter(Number.isFinite);
     }
   });
-  return { cars, totalLaps };
+  return { cars, totalLaps, clock: (t) => begin + t * span };
+}
+
+// "+0.8s" to the car ahead, from when each crossed the last line this car crossed.
+function intervalText(car, ahead, time) {
+  const lap = car.lastLapBy?.(time);
+  if (!lap || !ahead?.crossings) return { text: "", close: false };
+  const mine = car.crossings.get(lap);
+  const theirs = ahead.crossings.get(lap);
+  if (mine == null || theirs == null) return { text: "", close: false };
+  const gap = mine - theirs;
+  const lapsDown = (ahead.lastLapBy(time) ?? lap) - lap;
+  if (lapsDown >= 1 && gap > 0) {
+    const lapTime = (mine - (car.crossings.get(lap - 1) ?? mine)) || 1;
+    if (gap >= lapTime) return { text: `+${lapsDown}L`, close: false };
+  }
+  return { text: `+${gap.toFixed(1)}s`, close: gap < 1 };
 }
 
 // Mounts a replay into `root` and returns { destroy }. `rows` are saved result rows.
@@ -159,13 +182,20 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
   const fromLaps = lapChart?.drivers?.length ? buildLapCars(rows, lapChart) : null;
   const laps = fromLaps?.totalLaps || totalLaps || Math.max(1, ...rows.map((row) => row.lapsCompleted || 0));
   const cars = fromLaps?.cars || buildCars(rows, laps);
+  const clock = fromLaps?.clock;
   const gridDepth = Math.max(0, cars.length - 1) * GRID_STEP;
   const state = { t: 0, playing: false, speed: 1, last: null, frame: 0, started: false };
+  // The camera follows the pack (zoomed to the running cars) unless "Whole race" is picked.
+  const view = { follow: true, lo: -gridDepth, hi: 1, dLo: 0, dHi: 0, tLo: null, tHi: null, running: 0 };
+  // Wide screens get a left-to-right track; phones keep the tall one.
+  const wideQuery = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 900px)") : null;
+  let horizontal = !!wideQuery?.matches;
 
   root.innerHTML = `
     <div class="rv-controls">
       <button type="button" class="btn small primary rv-play">Play</button>
       <button type="button" class="btn small ghost rv-reset">Reset</button>
+      <button type="button" class="btn small ghost rv-view" aria-pressed="false">Whole race</button>
       <div class="rv-scrub">
         <input type="range" min="0" max="1000" value="0" aria-label="Race progress" />
         <span class="rv-lap"></span>
@@ -181,10 +211,8 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
       <span><i class="rv-swatch retired"></i>Out</span>
     </div>
     <div class="rv-track">
-      <div class="rv-finish-label">FINISH</div>
-      <div class="rv-finish"></div>
-      <div class="rv-start"></div>
-      <div class="rv-start-label">START</div>
+      <div class="rv-finish"><span class="rv-line-label">FINISH</span></div>
+      <div class="rv-start"><span class="rv-line-label">START</span></div>
     </div>
     <div class="rv-tooltip" hidden></div>
     <p class="muted small rv-source">${fromLaps ? "From lap data: every car crosses each lap line when it really did." : "Drawn from the results only, so it shows where cars started and finished, not when passes happened."}</p>`;
@@ -195,35 +223,69 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
   const lapReadout = root.querySelector(".rv-lap");
   const tooltip = root.querySelector(".rv-tooltip");
 
-  const toBottom = (p) => 6 + ((p + gridDepth) / (1 + gridDepth)) * 86;
+  const finishLine = track.querySelector(".rv-finish");
+  const startLine = track.querySelector(".rv-start");
 
-  // Lap lines, thinned out so long races don't turn into a wall of labels.
+  // Where p (share of the race distance) sits along the track, in % from the start end.
+  const along = (p) => {
+    const lo = view.follow ? view.lo : -gridDepth;
+    const hi = view.follow ? view.hi : 1;
+    return 6 + ((p - lo) / Math.max(1e-6, hi - lo)) * 86;
+  };
+  const placeAlong = (el, pct) => {
+    el.style[horizontal ? "left" : "bottom"] = `${pct}%`;
+  };
+
+  // A line for every lap; the whole-race view thins them so long races don't turn into a wall of labels.
   const every = Math.max(1, Math.ceil(laps / 10));
-  for (let lap = every; lap < laps; lap += every) {
+  const markers = [];
+  for (let lap = 1; lap < laps && markers.length < 300; lap++) {
     const marker = document.createElement("div");
     marker.className = "rv-lap-marker";
-    marker.style.bottom = `${toBottom(lap / laps)}%`;
     marker.innerHTML = `<span>LAP ${lap}</span>`;
     track.appendChild(marker);
+    markers.push({ lap, el: marker });
   }
-  cars.forEach((_, i) => {
+  const lanes = cars.map(() => {
     const lane = document.createElement("div");
     lane.className = "rv-lane";
-    lane.style.left = `${(i / cars.length) * 100}%`;
-    lane.style.width = `${100 / cars.length}%`;
     track.appendChild(lane);
+    return lane;
   });
+
+  function layout() {
+    track.classList.toggle("horizontal", horizontal);
+    track.style.height = horizontal ? `${Math.max(240, Math.min(560, cars.length * 40 + 70))}px` : "";
+    lanes.forEach((lane, i) => {
+      lane.style.left = horizontal ? "" : `${(i / cars.length) * 100}%`;
+      lane.style.width = horizontal ? "" : `${100 / cars.length}%`;
+      lane.style.top = horizontal ? `${(i / cars.length) * 100}%` : "";
+      lane.style.height = horizontal ? `${100 / cars.length}%` : "";
+    });
+    // Clear the other layout's distance before render() places things again.
+    [finishLine, startLine, ...markers.map((m) => m.el)].forEach((el) => {
+      el.style.left = "";
+      el.style.bottom = "";
+    });
+    cars.forEach((car) => {
+      if (!car.el) return;
+      car.el.style.bottom = "";
+      car.el.style.left = horizontal ? "" : `${car.lanePct}%`;
+      car.el.style.top = horizontal ? `${car.lanePct}%` : "";
+    });
+    resize();
+  }
 
   cars.forEach((car) => {
     const el = document.createElement("button");
     el.type = "button";
     el.className = `rv-car${isMine(car.name) ? " mine" : ""}`;
     el.style.background = car.color;
-    el.style.left = `${car.lanePct}%`;
     el.setAttribute("aria-label", car.name);
     el.innerHTML = `<span class="rv-pill">P${car.startPos}</span>
       ${car.badge ? `<span class="rv-badge" hidden>${car.badge}</span>` : ""}
-      <span class="rv-tag">${escapeHtml(car.tag)}</span>`;
+      <span class="rv-tag">${escapeHtml(car.tag)}</span>
+      <span class="rv-gap"></span>`;
     el.addEventListener("mouseenter", (e) => showTooltip(e, car));
     el.addEventListener("mousemove", moveTooltip);
     el.addEventListener("mouseleave", hideTooltip);
@@ -234,18 +296,60 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
     car.el = el;
     car.pill = el.querySelector(".rv-pill");
     car.badgeEl = el.querySelector(".rv-badge");
+    car.gapEl = el.querySelector(".rv-gap");
     track.appendChild(el);
   });
 
   // Narrow lanes (phones, big fields) get slimmer cars and drop the name tags.
-  const sizeObserver = typeof ResizeObserver === "function"
-    ? new ResizeObserver(() => {
-      const lane = track.clientWidth / Math.max(1, cars.length);
-      track.style.setProperty("--rv-car-w", `${Math.max(12, Math.min(24, lane - 4))}px`);
-      track.classList.toggle("compact", lane < 38);
-    })
-    : null;
+  function resize() {
+    const lane = (horizontal ? track.clientHeight : track.clientWidth) / Math.max(1, cars.length);
+    track.style.setProperty("--rv-car-w", `${Math.max(12, Math.min(24, lane - (horizontal ? 10 : 4)))}px`);
+    track.classList.toggle("compact", lane < (horizontal ? 26 : 38));
+  }
+  const sizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(resize) : null;
   sizeObserver?.observe(track);
+  layout();
+  const onWideChange = () => {
+    horizontal = !!wideQuery?.matches;
+    layout();
+    render();
+  };
+  wideQuery?.addEventListener?.("change", onWideChange);
+
+  // Zooms to the running cars with a little room around them, but never closer than a fifth of a lap.
+  // When a car drops out (or comes back while scrubbing) the zoom eases over instead of jumping.
+  function updateCamera(standings, dt) {
+    const running = standings.filter((s) => !s.out).map((s) => s.p);
+    const ps = running.length ? running : standings.map((s) => s.p);
+    let lo = Math.min(...ps);
+    let hi = Math.max(...ps);
+    const pad = Math.max((hi - lo) * 0.12, 0.04 / laps);
+    lo -= pad;
+    hi += pad;
+    const minSpan = 0.2 / laps;
+    if (hi - lo < minSpan) {
+      const mid = (lo + hi) / 2;
+      lo = mid - minSpan / 2;
+      hi = mid + minSpan / 2;
+    }
+    if (dt == null || view.tLo == null) {
+      view.dLo = 0;
+      view.dHi = 0;
+    } else {
+      if (running.length !== view.running) {
+        view.dLo += view.tLo - lo;
+        view.dHi += view.tHi - hi;
+      }
+      const decay = Math.exp(-dt * 3);
+      view.dLo *= decay;
+      view.dHi *= decay;
+    }
+    view.running = running.length;
+    view.tLo = lo;
+    view.tHi = hi;
+    view.lo = lo + view.dLo;
+    view.hi = hi + view.dHi;
+  }
 
   function showTooltip(e, car) {
     const status = car.badge ? `${car.reason} (${car.badge})` : "Running";
@@ -267,13 +371,30 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
     tooltip.hidden = true;
   }
 
-  function render() {
+  function render(dt) {
     const t = state.t;
     const standings = cars.map((car) => ({ car, p: car.progress(t), out: car.retired && t >= car.stopT }));
     standings.sort((a, b) => b.p - a.p || (t < 0.5 ? a.car.grid - b.car.grid : a.car.finishPos - b.car.finishPos));
+    updateCamera(standings, dt);
+    const inView = (pct) => pct >= 0 && pct <= 100;
+    [[finishLine, 1], [startLine, 0]].forEach(([line, p]) => {
+      const pct = along(p);
+      line.hidden = !inView(pct);
+      placeAlong(line, pct);
+    });
+    markers.forEach(({ lap, el }) => {
+      const pct = along(lap / laps);
+      el.hidden = !inView(pct) || (!view.follow && lap % every !== 0);
+      placeAlong(el, pct);
+    });
+    const time = clock?.(t);
     standings.forEach(({ car, p, out }, rank) => {
       car.livePos = rank + 1;
-      car.el.style.bottom = `${toBottom(p)}%`;
+      placeAlong(car.el, Math.max(1, Math.min(99, along(p))));
+      const ahead = rank > 0 && !out ? standings[rank - 1] : null;
+      const gap = ahead && !ahead.out && time != null ? intervalText(car, ahead.car, time) : { text: "", close: false };
+      car.gapEl.textContent = gap.text;
+      car.el.classList.toggle("battle", gap.close);
       car.pill.textContent = `P${car.livePos}`;
       car.el.classList.toggle("leader", car.livePos === 1 && !out);
       car.el.classList.toggle("retired", out);
@@ -302,7 +423,7 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
     const dt = Math.min(0.1, (ts - state.last) / 1000);
     state.last = ts;
     state.t = Math.min(1, state.t + (dt / DURATION_SEC) * state.speed);
-    render();
+    render(dt);
     if (state.t >= 1) setPlaying(false);
     else state.frame = requestAnimationFrame(tick);
   }
@@ -325,6 +446,13 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
     if (!btn) return;
     root.querySelectorAll(".rv-speeds button").forEach((b) => b.classList.toggle("active", b === btn));
     state.speed = Number(btn.dataset.speed) || 1;
+  });
+  const viewBtn = root.querySelector(".rv-view");
+  viewBtn.addEventListener("click", () => {
+    view.follow = !view.follow;
+    viewBtn.textContent = view.follow ? "Whole race" : "Follow pack";
+    viewBtn.setAttribute("aria-pressed", String(!view.follow));
+    render();
   });
   document.addEventListener("click", hideTooltip);
 
@@ -352,6 +480,7 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
       sizeObserver?.disconnect();
       viewObserver?.disconnect();
       document.removeEventListener("click", hideTooltip);
+      wideQuery?.removeEventListener?.("change", onWideChange);
     }
   };
 }
