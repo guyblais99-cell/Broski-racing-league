@@ -17,20 +17,24 @@ const num = (value) => {
   return Number.isFinite(n) ? n : null;
 };
 
-// iRacing's lap rows can be one array, chunk files pasted one after another as an array of arrays,
-// or wrapped in an object.
-function findLapRows(raw) {
-  if (Array.isArray(raw)) {
-    if (raw.every(Array.isArray)) return raw.flat();
-    return raw;
+// Lap rows can be one array, chunk files pasted one after another as an array of arrays, wrapped in
+// an object, or keyed by lap inside each driver ({ lapData: [{ lap_0: {...}, lap_1: {...} }] }).
+// Any object with a lap number and a driver name counts as a lap row, wherever it sits.
+function isLapRow(value) {
+  return pick(value, ["lap_number", "lapNumber", "lap"]) != null
+    && pick(value, ["display_name", "displayName", "name", "driver_name", "driverName", "driver"]) != null;
+}
+
+function findLapRows(raw, depth = 0, out = []) {
+  if (!raw || typeof raw !== "object" || depth > 6) return out;
+  if (!Array.isArray(raw) && isLapRow(raw)) {
+    out.push(raw);
+    return out;
   }
-  if (!raw || typeof raw !== "object") return [];
-  for (const key of ["laps", "lap_data", "lapData", "lap_chart_data", "lapChartData", "rows", "chunks", "data"]) {
-    const value = raw[key];
-    if (Array.isArray(value)) return findLapRows(value);
-    if (value && typeof value === "object" && key === "data") return findLapRows(value);
+  for (const value of Array.isArray(raw) ? raw : Object.values(raw)) {
+    if (value && typeof value === "object") findLapRows(value, depth + 1, out);
   }
-  return [];
+  return out;
 }
 
 function describeWrongFile(raw) {
@@ -47,7 +51,7 @@ function describeWrongFile(raw) {
 // Multiple files (iRacing splits lap data into chunks) are merged into one list of rows.
 // `resultRows` are the round's saved results, used to warn about names that don't match.
 export function parseLapData(raws, resultRows = []) {
-  const rows = raws.flatMap(findLapRows).filter((row) => row && typeof row === "object" && !Array.isArray(row));
+  const rows = raws.flatMap((raw) => findLapRows(raw));
   if (!rows.length) return { error: describeWrongFile(raws[0]) };
 
   const byDriver = new Map();
