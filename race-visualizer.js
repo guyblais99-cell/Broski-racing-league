@@ -125,19 +125,24 @@ function buildLapCars(rows, chart) {
     const [firstLap, firstTime] = points[0];
     const [lastLap, lastTime] = points[points.length - 1];
     const avgLap = (lastTime - firstTime) / Math.max(1, lastLap - firstLap);
-    // Rolls from its grid slot to the line, then between line crossings.
+    // iRacing's lap 0 isn't a crossing: every car gets (nearly) the same time, the green flag. So at
+    // lap 0 a car is still in its grid slot, and the whole field sets off together from there.
+    const lapToP = (lap) => (lap === 0 ? car.start : lap / totalLaps);
     car.progress = (t) => {
       const time = begin + t * span;
       if (time <= firstTime) {
+        if (firstLap === 0) return car.start;
+        // No lap 0 in the data: roll from the grid slot to the first crossing.
         const share = Math.max(0, (time - begin) / Math.max(0.001, firstTime - begin));
         return car.start + (firstLap / totalLaps - car.start) * share;
       }
-      if (time >= lastTime) return lastLap / totalLaps;
+      if (time >= lastTime) return lapToP(lastLap);
       let i = 1;
       while (points[i][1] < time) i++;
       const [lapA, timeA] = points[i - 1];
       const [lapB, timeB] = points[i];
-      return (lapA + (lapB - lapA) * ((time - timeA) / Math.max(0.001, timeB - timeA))) / totalLaps;
+      const pA = lapToP(lapA);
+      return pA + (lapToP(lapB) - pA) * ((time - timeA) / Math.max(0.001, timeB - timeA));
     };
     car.stopT = car.retired ? Math.min(1, toT(lastTime + avgLap * 1.2)) : 1;
     const lapMid = (lap) => {
