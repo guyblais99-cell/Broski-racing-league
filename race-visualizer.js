@@ -1,6 +1,7 @@
 // Results tab "Race replay": a top-down animation of a race drawn from its saved results.
-// It isn't telemetry: each car moves from its grid slot to its finishing gap, retirements stop
-// where the driver's laps ran out, and incidents flash at made-up (but repeatable) moments.
+// It isn't telemetry (the results have no lap-by-lap positions): each car moves steadily from its
+// grid slot to its finishing gap, retirements stop where the driver's laps ran out, and incidents
+// flash at made-up (but repeatable) moments.
 
 const PALETTE = ["#ff3b3b", "#3b82f6", "#f5c542", "#2dd4a8", "#c77dff", "#ff8a3d", "#3dd9d6", "#e8eef7",
   "#ff5fa2", "#4cd37a", "#8fb4f0", "#b45309", "#a3e635", "#6366f1", "#f43f5e", "#14b8a6"];
@@ -80,20 +81,17 @@ function buildCars(rows, totalLaps) {
       start: -grid * GRID_STEP,
       end,
       incidentTimes,
-      waveAmp: 0.015 + noise(index * 17 + 1) * 0.03,
-      waveFreq: 2 + Math.floor(noise(index * 23 + 2) * 4),
-      wavePhase: noise(index * 11 + 5) * Math.PI * 2,
       lanePct: ((grid + 0.5) / Math.max(1, count)) * 100,
       livePos: grid + 1
     };
   });
 }
 
+// Straight lines from grid slot to finishing gap: two cars swap places at most once, and only
+// when the results say one finished ahead of a car that started ahead of it. No made-up passes.
 function carProgress(car, t) {
   const localT = Math.min(1, t / car.stopT);
-  const base = car.start + (car.end - car.start) * Math.pow(localT, 0.96);
-  const wave = Math.sin(localT * Math.PI * car.waveFreq + car.wavePhase) * car.waveAmp * Math.sin(localT * Math.PI);
-  return Math.min(1, base + wave);
+  return Math.min(1, car.start + (car.end - car.start) * localT);
 }
 
 // Mounts a replay into `root` and returns { destroy }. `rows` are saved result rows.
