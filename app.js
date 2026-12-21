@@ -3,6 +3,7 @@ import { createIntroVideo } from "./intro-video.js";
 import { createNotifications, splitMentions, mentionsName, mentionsAdmins, mentionsEveryone, ADMIN_MENTION, EVERYONE_MENTION } from "./notifications.js";
 import { attachMentionAutocomplete } from "./mentions.js";
 import { IRACING_TRACKS, trackConfigs, trackMapSvg } from "./track-maps.js";
+import { mountRaceVisualizer } from "./race-visualizer.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
@@ -3831,8 +3832,12 @@ function renderIRatingChange(row) {
   return `${after.toLocaleString()} <span class="${diff > 0 ? "race-gain" : "race-loss"}">(${diff > 0 ? "+" : ""}${diff})</span>`;
 }
 
+let raceVisualizer = null;
+
 function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const el = document.getElementById("resultDetail");
+  raceVisualizer?.destroy();
+  raceVisualizer = null;
   const s = season?.schedule.find((x) => x.id === selectedRoundId);
   if (!s) {
     const message = season?.schedule?.length
@@ -3864,7 +3869,10 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     <p class="muted">${formatRaceDateTime(s)} · ${escapeHtml(s.car || formatSeasonCars(season))} · ${escapeHtml(s.config || "")}</p>
     ${raceMetadata.seriesName ? `<p class="muted small">${escapeHtml(raceMetadata.seriesName)}${raceMetadata.sessionId ? ` · Session ${escapeHtml(raceMetadata.sessionId)}` : ""}</p>` : ""}
     ${eventStats.length ? `<p class="race-event-stats">${eventStats.map(escapeHtml).join(" · ")}</p>` : ""}
-    ${renderRaceVideoLink(s)}
+    <div class="race-detail-links">
+      ${renderRaceVideoLink(s)}
+      <p class="race-video-link"><a href="#raceReplay" class="race-replay-jump">🏁 Race replay</a></p>
+    </div>
     ${renderRaceSummary(s, rows)}
     ${renderRaceHighlights(rows)}
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table race-results-table">
@@ -3913,7 +3921,21 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
         </tr>`;
           }
         )
-        .join("")}</tbody></table></div>`;
+        .join("")}</tbody></table></div>
+    <div class="race-replay" id="raceReplay">
+      <h3>Race replay</h3>
+      <div class="race-replay-body"></div>
+    </div>`;
+  el.querySelector(".race-replay-jump").addEventListener("click", (event) => {
+    event.preventDefault();
+    const header = document.querySelector(".site-header")?.offsetHeight || 0;
+    const top = document.getElementById("raceReplay").getBoundingClientRect().top + window.scrollY - header - 12;
+    window.scrollTo({ top, behavior: "smooth" });
+  });
+  raceVisualizer = mountRaceVisualizer(el.querySelector(".race-replay-body"), rows, {
+    totalLaps: raceMetadata.lapsComplete,
+    isMine: isMyDriverName
+  });
   setupRaceSummaryToggles(el);
   refreshHighlightCarousels();
 }
@@ -5350,6 +5372,8 @@ function normalizeResults(raw, season = getAdminSeason()) {
           : null,
         carName: String(car).trim(),
         carClassName: String(row.car_class_name || row.carClassName || "").trim(),
+        carColor: String(row.livery?.color1 || row.carColor || "").replace("#", "").trim(),
+        carNumber: String(row.livery?.car_number || row.carNumber || "").trim(),
         finishReason: String(row.reason_out || row.finishReason || "").trim(),
         countryCode: String(row.country_code || row.countryCode || "").trim(),
         startingIRating: getStartingIRatingFromRow(row),
