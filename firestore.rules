@@ -193,6 +193,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if isBroskiAdmin();
     }
+    // Lap-by-lap crossing times for a round's race replay, keyed by round id.
+    match /lapCharts/{doc} {
+      allow read: if true;
+      allow write: if isBroskiAdmin();
+    }
     match /dailyMessages/{doc} {
       allow read: if true;
       allow write: if isBroskiAdmin();

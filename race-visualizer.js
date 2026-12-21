@@ -1,7 +1,10 @@
-// Results tab "Race replay": a top-down animation of a race drawn from its saved results.
-// It isn't telemetry (the results have no lap-by-lap positions): each car moves steadily from its
-// grid slot to its finishing gap, retirements stop where the driver's laps ran out, and incidents
-// flash at made-up (but repeatable) moments.
+// Results tab "Race replay": a top-down animation of a race.
+// With uploaded lap data (lap-data.js), each car crosses every lap line when it really did, so passes,
+// gaps, pit stops and incidents happen on the lap they happened. Without it, the replay is drawn from
+// the saved results only: each car moves steadily from its grid slot to its finishing gap,
+// retirements stop where the driver's laps ran out, and incidents flash at made-up (but repeatable) moments.
+
+import { findLapDriver } from "./lap-data.js";
 
 const PALETTE = ["#ff3b3b", "#3b82f6", "#f5c542", "#2dd4a8", "#c77dff", "#ff8a3d", "#3dd9d6", "#e8eef7",
   "#ff5fa2", "#4cd37a", "#8fb4f0", "#b45309", "#a3e635", "#6366f1", "#f43f5e", "#14b8a6"];
@@ -65,6 +68,8 @@ function buildCars(rows, totalLaps) {
       incidentTimes.push(0.05 + noise(index * 31 + i * 7 + 3) * Math.max(0.08, stopT - 0.08));
     }
     return {
+      progress: (t) => Math.min(1, -grid * GRID_STEP + (end + grid * GRID_STEP) * Math.min(1, t / stopT)),
+      pitTimes: [],
       name: row.name,
       tag: shortName(row.name),
       carNumber: row.carNumber || "",
@@ -87,17 +92,73 @@ function buildCars(rows, totalLaps) {
   });
 }
 
-// Straight lines from grid slot to finishing gap: two cars swap places at most once, and only
-// when the results say one finished ahead of a car that started ahead of it. No made-up passes.
-function carProgress(car, t) {
-  const localT = Math.min(1, t / car.stopT);
-  return Math.min(1, car.start + (car.end - car.start) * localT);
+// Without lap data, cars take straight lines from grid slot to finishing gap: two cars swap places
+// at most once, and only when the results say one finished ahead of a car that started ahead of it.
+// No made-up passes.
+
+// With lap data: the race clock runs from just before the green flag to the last car taking the flag,
+// and each car's distance is interpolated between its real line crossings. Returns null when the lap
+// data can't place every car, so the replay falls back to the results-only one.
+function buildLapCars(rows, chart) {
+  const cars = buildCars(rows, chart.laps);
+  const totalLaps = Math.max(1, ...cars.map((car) => car.laps), chart.laps);
+  const timelines = [];
+  for (const car of cars) {
+    const row = rows.find((r) => r.name === car.name);
+    const driver = findLapDriver(chart, car.name);
+    let points = driver ? driver.t.map((time, lap) => [lap, time]).filter(([, time]) => time != null) : [];
+    // A driver missing from the lap data runs their average lap from the start.
+    if (points.length < 2) {
+      const avg = row?.averageLapTime > 0 ? row.averageLapTime / 10000 : null;
+      if (!avg || !car.laps) return null;
+      points = Array.from({ length: car.laps + 1 }, (_, lap) => [lap, lap * avg]);
+    }
+    timelines.push({ car, driver, points });
+  }
+  const firstCross = Math.min(...timelines.map(({ points }) => points[0][1]));
+  const lastCross = Math.max(...timelines.map(({ points }) => points[points.length - 1][1]));
+  const begin = firstCross - Math.max(2, (lastCross - firstCross) * 0.03);
+  const span = Math.max(1, lastCross - begin);
+  const toT = (time) => (time - begin) / span;
+
+  timelines.forEach(({ car, driver, points }) => {
+    const [firstLap, firstTime] = points[0];
+    const [lastLap, lastTime] = points[points.length - 1];
+    const avgLap = (lastTime - firstTime) / Math.max(1, lastLap - firstLap);
+    // Rolls from its grid slot to the line, then between line crossings.
+    car.progress = (t) => {
+      const time = begin + t * span;
+      if (time <= firstTime) {
+        const share = Math.max(0, (time - begin) / Math.max(0.001, firstTime - begin));
+        return car.start + (firstLap / totalLaps - car.start) * share;
+      }
+      if (time >= lastTime) return lastLap / totalLaps;
+      let i = 1;
+      while (points[i][1] < time) i++;
+      const [lapA, timeA] = points[i - 1];
+      const [lapB, timeB] = points[i];
+      return (lapA + (lapB - lapA) * ((time - timeA) / Math.max(0.001, timeB - timeA))) / totalLaps;
+    };
+    car.stopT = car.retired ? Math.min(1, toT(lastTime + avgLap * 1.2)) : 1;
+    const lapMid = (lap) => {
+      const a = points.find(([l]) => l === lap - 1)?.[1];
+      const b = points.find(([l]) => l === lap)?.[1];
+      return a != null && b != null ? toT((a + b) / 2) : null;
+    };
+    if (driver) {
+      car.incidentTimes = driver.inc.map(lapMid).filter((v) => v != null);
+      car.pitTimes = driver.pit.map((lap) => toT(points.find(([l]) => l === lap)?.[1] ?? NaN)).filter(Number.isFinite);
+    }
+  });
+  return { cars, totalLaps };
 }
 
 // Mounts a replay into `root` and returns { destroy }. `rows` are saved result rows.
-export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => false } = {}) {
-  const laps = totalLaps || Math.max(1, ...rows.map((row) => row.lapsCompleted || 0));
-  const cars = buildCars(rows, laps);
+// `lapChart` is the round's uploaded lap data, if any.
+export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => false, lapChart = null } = {}) {
+  const fromLaps = lapChart?.drivers?.length ? buildLapCars(rows, lapChart) : null;
+  const laps = fromLaps?.totalLaps || totalLaps || Math.max(1, ...rows.map((row) => row.lapsCompleted || 0));
+  const cars = fromLaps?.cars || buildCars(rows, laps);
   const gridDepth = Math.max(0, cars.length - 1) * GRID_STEP;
   const state = { t: 0, playing: false, speed: 1, last: null, frame: 0, started: false };
 
@@ -116,6 +177,7 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
     <div class="rv-legend">
       <span><i class="rv-swatch leader"></i>Leader</span>
       <span><i class="rv-swatch incident"></i>Incident</span>
+      ${fromLaps ? `<span><i class="rv-swatch pit"></i>Pit</span>` : ""}
       <span><i class="rv-swatch retired"></i>Out</span>
     </div>
     <div class="rv-track">
@@ -124,7 +186,8 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
       <div class="rv-start"></div>
       <div class="rv-start-label">START</div>
     </div>
-    <div class="rv-tooltip" hidden></div>`;
+    <div class="rv-tooltip" hidden></div>
+    <p class="muted small rv-source">${fromLaps ? "From lap data: every car crosses each lap line when it really did." : "Drawn from the results only, so it shows where cars started and finished, not when passes happened."}</p>`;
 
   const track = root.querySelector(".rv-track");
   const playBtn = root.querySelector(".rv-play");
@@ -206,7 +269,7 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
 
   function render() {
     const t = state.t;
-    const standings = cars.map((car) => ({ car, p: carProgress(car, t), out: car.retired && t >= car.stopT }));
+    const standings = cars.map((car) => ({ car, p: car.progress(t), out: car.retired && t >= car.stopT }));
     standings.sort((a, b) => b.p - a.p || (t < 0.5 ? a.car.grid - b.car.grid : a.car.finishPos - b.car.finishPos));
     standings.forEach(({ car, p, out }, rank) => {
       car.livePos = rank + 1;
@@ -216,9 +279,11 @@ export function mountRaceVisualizer(root, rows, { totalLaps, isMine = () => fals
       car.el.classList.toggle("retired", out);
       if (car.badgeEl) car.badgeEl.hidden = !out;
       car.el.classList.toggle("incident", !out && car.incidentTimes.some((it) => Math.abs(t - it) < 0.014));
+      car.el.classList.toggle("pitting", !out && car.pitTimes.some((it) => Math.abs(t - it) < 0.014));
     });
     scrubber.value = Math.round(t * 1000);
-    lapReadout.textContent = `Lap ${(t * laps).toFixed(1)} / ${laps}`;
+    const leaderLap = fromLaps ? Math.max(0, standings[0].p * laps) : t * laps;
+    lapReadout.textContent = `Lap ${Math.min(laps, leaderLap).toFixed(1)} / ${laps}`;
   }
 
   function setPlaying(playing) {

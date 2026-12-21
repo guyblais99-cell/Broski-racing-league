@@ -4,6 +4,7 @@ import { createNotifications, splitMentions, mentionsName, mentionsAdmins, menti
 import { attachMentionAutocomplete } from "./mentions.js";
 import { IRACING_TRACKS, trackConfigs, trackMapSvg } from "./track-maps.js";
 import { mountRaceVisualizer } from "./race-visualizer.js";
+import { parseLapData } from "./lap-data.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
@@ -3834,6 +3835,57 @@ function renderIRatingChange(row) {
 
 let raceVisualizer = null;
 
+// ---------- Lap data for the race replay ----------
+// Kept out of the season docs (they hold every round's results already): online in lapCharts/{roundId},
+// offline in this device's storage. Loaded when a race is opened.
+const lapChartCache = new Map();
+const lapChartLocalKey = (roundId) => `broski_lapchart_${roundId}`;
+
+async function loadLapChart(roundId) {
+  if (lapChartCache.has(roundId)) return lapChartCache.get(roundId);
+  let chart = null;
+  try {
+    if (useFirebase) {
+      const snap = await getDoc(doc(db, "lapCharts", roundId));
+      chart = snap.exists() ? snap.data() : null;
+    } else {
+      chart = JSON.parse(localStorage.getItem(lapChartLocalKey(roundId)) || "null");
+    }
+  } catch (error) {
+    console.warn("Could not load lap data", error);
+    return null;
+  }
+  lapChartCache.set(roundId, chart);
+  return chart;
+}
+
+async function saveLapChart(roundId, chart) {
+  if (useFirebase) {
+    if (chart) await setDoc(doc(db, "lapCharts", roundId), chart);
+    else await deleteDoc(doc(db, "lapCharts", roundId));
+  } else if (chart) localStorage.setItem(lapChartLocalKey(roundId), JSON.stringify(chart));
+  else localStorage.removeItem(lapChartLocalKey(roundId));
+  lapChartCache.set(roundId, chart);
+}
+
+function mountResultReplay(el, round, rows) {
+  const mount = (lapChart) => {
+    raceVisualizer?.destroy();
+    raceVisualizer = mountRaceVisualizer(el.querySelector(".race-replay-body"), rows, {
+      totalLaps: round.raceMetadata?.lapsComplete,
+      isMine: isMyDriverName,
+      lapChart
+    });
+  };
+  const cached = lapChartCache.get(round.id);
+  mount(cached || null);
+  if (lapChartCache.has(round.id)) return;
+  loadLapChart(round.id).then((chart) => {
+    // Only if this race is still the one on screen.
+    if (chart && el.isConnected && el.querySelector(".race-replay-body") && selectedRoundId === round.id) mount(chart);
+  });
+}
+
 function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
   const el = document.getElementById("resultDetail");
   raceVisualizer?.destroy();
@@ -3932,10 +3984,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     const top = document.getElementById("raceReplay").getBoundingClientRect().top + window.scrollY - header - 12;
     window.scrollTo({ top, behavior: "smooth" });
   });
-  raceVisualizer = mountRaceVisualizer(el.querySelector(".race-replay-body"), rows, {
-    totalLaps: raceMetadata.lapsComplete,
-    isMine: isMyDriverName
-  });
+  mountResultReplay(el, s, rows);
   setupRaceSummaryToggles(el);
   refreshHighlightCarousels();
 }
@@ -5134,6 +5183,7 @@ function fillAdminForms() {
   document.getElementById("raceYoutubeUrl").value =
     schedule.find((item) => item.id === uploadRoundSelect.value)?.youtubeUrl || "";
   fillRaceSummaryEditor();
+  fillLapDataStatus();
   document.getElementById("saveRaceYoutubeUrlBtn").disabled = !schedule.length;
   document.getElementById("editRoundSelect").innerHTML = opts || emptyOption;
   document.getElementById("editRoundSelect").disabled = !schedule.length;
@@ -6936,6 +6986,92 @@ document.getElementById("uploadRound").addEventListener("change", () => {
   document.getElementById("raceYoutubeUrlStatus").textContent = "";
   document.getElementById("raceYoutubeUrlStatus").classList.remove("error");
   fillRaceSummaryEditor();
+  fillLapDataStatus();
+});
+
+async function fillLapDataStatus() {
+  const status = document.getElementById("lapDataStatus");
+  const roundId = document.getElementById("uploadRound").value;
+  status.classList.remove("error");
+  status.textContent = "";
+  if (!roundId) return;
+  const chart = await loadLapChart(roundId);
+  if (document.getElementById("uploadRound").value !== roundId) return;
+  status.textContent = chart?.drivers?.length
+    ? `Lap data saved: ${chart.drivers.length} drivers, ${chart.laps} laps.`
+    : "No lap data for this round. The replay uses the results only.";
+}
+
+document.getElementById("saveLapDataBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const status = document.getElementById("lapDataStatus");
+  const fileInput = document.getElementById("lapDataFile");
+  const pasteInput = document.getElementById("lapDataPaste");
+  status.classList.add("error");
+  const season = getAdminSeason();
+  const roundId = document.getElementById("uploadRound").value;
+  const round = season?.schedule.find((item) => item.id === roundId);
+  if (!round) {
+    status.textContent = "Choose a round in the selected season.";
+    return;
+  }
+  const rows = season.results?.[roundId] || [];
+  if (!rows.length) {
+    status.textContent = "Upload results for this round first.";
+    return;
+  }
+  const texts = [];
+  for (const file of fileInput.files || []) texts.push(await file.text());
+  if (!texts.length && pasteInput.value.trim()) texts.push(pasteInput.value.trim());
+  if (!texts.length) {
+    status.textContent = "Provide a lap data file or paste.";
+    return;
+  }
+  let raws;
+  try {
+    raws = texts.map((text) => JSON.parse(text));
+  } catch (error) {
+    status.textContent = `Invalid JSON: ${error.message}`;
+    return;
+  }
+  const { chart, unmatched = [], error } = parseLapData(raws, rows);
+  if (error) {
+    status.textContent = error;
+    return;
+  }
+  status.classList.remove("error");
+  status.textContent = "Saving lap data…";
+  try {
+    await saveLapChart(roundId, { ...chart, uploadedAt: Date.now() });
+  } catch (saveError) {
+    console.error("Could not save lap data", saveError);
+    status.classList.add("error");
+    status.textContent = `Could not save lap data: ${saveError.message || String(saveError)}`;
+    return;
+  }
+  fileInput.value = "";
+  pasteInput.value = "";
+  status.textContent = `Saved lap data: ${chart.drivers.length} drivers, ${chart.laps} laps.` +
+    (unmatched.length ? ` Not in the lap data (they run their average lap): ${unmatched.join(", ")}.` : "");
+  renderResults();
+});
+
+document.getElementById("removeLapDataBtn").addEventListener("click", async () => {
+  if (useFirebase && !adminUser) return alert("Login required.");
+  const status = document.getElementById("lapDataStatus");
+  const roundId = document.getElementById("uploadRound").value;
+  if (!roundId) return;
+  if (!confirm("Remove this round's lap data? The replay goes back to using the results only.")) return;
+  status.classList.remove("error");
+  try {
+    await saveLapChart(roundId, null);
+    status.textContent = "Lap data removed.";
+    renderResults();
+  } catch (error) {
+    console.error("Could not remove lap data", error);
+    status.classList.add("error");
+    status.textContent = `Could not remove lap data: ${error.message || String(error)}`;
+  }
 });
 
 document.getElementById("saveRaceYoutubeUrlBtn").addEventListener("click", async () => {
@@ -7104,7 +7240,11 @@ document.getElementById("deleteRoundBtn").addEventListener("click", async () => 
         )
       );
       if (!scheduleUsedElsewhere) batch.delete(doc(db, "schedule", id));
-      if (!resultsUsedElsewhere) batch.delete(doc(db, "results", id));
+      if (!resultsUsedElsewhere) {
+        batch.delete(doc(db, "results", id));
+        batch.delete(doc(db, "lapCharts", id));
+        lapChartCache.delete(id);
+      }
       const { id: seasonId, ...seasonData } = season;
       batch.set(doc(db, "seasons", seasonId), seasonData);
       if (season.id === data.activeSeasonId) {

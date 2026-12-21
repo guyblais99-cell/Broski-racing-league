@@ -713,6 +713,31 @@
               <button type="button" class="btn primary" id="processUpload">Process &amp; save results</button>
               <p id="uploadStatus" class="muted small" role="status"></p>
               <div class="race-video-admin">
+                <h4>Lap data for the race replay</h4>
+                <p class="muted small">Optional, for the selected round above, after its results are uploaded. With it, the replay shows every pass, gap, pit stop and incident on the lap it happened. Use iRacing's lap chart data; if it comes in several chunk files, choose them all.</p>
+                <details class="help-details">
+                  <summary>Supported lap data</summary>
+                  <ul class="muted small">
+                    <li>iRacing Data API <code>results/lap_chart_data</code> or <code>results/lap_data</code> chunk files (one or several)</li>
+                    <li>An array of <code>{ name, lap, time }</code>, with <code>time</code> the lap time in seconds</li>
+                  </ul>
+                  <p class="muted small">Drivers are matched to the results by name.</p>
+                </details>
+                <div class="form-row">
+                  <label for="lapDataFile">Lap data files</label>
+                  <input type="file" id="lapDataFile" accept=".json,application/json" multiple />
+                </div>
+                <div class="form-row">
+                  <label for="lapDataPaste">Or paste lap data</label>
+                  <textarea id="lapDataPaste" rows="4" placeholder='[{"name":"Driver A","lap":1,"time":92.415}, ...]'></textarea>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn ghost" id="saveLapDataBtn">Save lap data</button>
+                  <button type="button" class="btn ghost" id="removeLapDataBtn">Remove lap data</button>
+                </div>
+                <p id="lapDataStatus" class="muted small" role="status"></p>
+              </div>
+              <div class="race-video-admin">
                 <h4>Race video link</h4>
                 <p class="muted small">Uses the selected round above. Save this separately whenever the YouTube video is ready; it won’t upload or replace race results. Leave blank to remove a saved link.</p>
                 <div class="form-row">
