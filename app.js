@@ -4415,11 +4415,8 @@ function syncSeasonSelectors() {
 function renderSeasonSelector() {
   const selectors = SEASON_SELECTOR_IDS.map((id) => document.getElementById(id)).filter(Boolean);
   if (!selectors.length) return;
-  const seasons = (data.seasons || []).slice().sort((a, b) => {
-    const timeA = a.createdAt?.toMillis?.() || Number(a.createdAt) || 0;
-    const timeB = b.createdAt?.toMillis?.() || Number(b.createdAt) || 0;
-    return timeB - timeA;
-  });
+  // Same order as the season order set in Admin (Season 1 first).
+  const seasons = seasonsOldestFirst();
   if (!seasons.some((season) => season.id === selectedSeasonId)) selectedSeasonId = data.activeSeasonId;
   const options = seasons
     .map((season) => `<option value="${escapeHtml(season.id)}">${escapeHtml(season.label)}</option>`)
@@ -5140,7 +5137,7 @@ function updateSeasonSetupButton() {
 
 function fillAdminForms() {
   const season = getAdminSeason();
-  const seasonOptions = data.seasons
+  const seasonOptions = seasonsOldestFirst()
     .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}${item.id === data.activeSeasonId ? " (Current)" : ""}</option>`)
     .join("");
   const adminSeasonSelect = document.getElementById("adminSeasonSelect");
