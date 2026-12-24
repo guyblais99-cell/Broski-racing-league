@@ -120,6 +120,18 @@ service cloud.firestore {
       return value is string && value.size() <= maxSize;
     }
 
+    // Profile pictures on the Drivers tab: a small JPEG, one per member account.
+    match /driverPhotos/{uid} {
+      allow read: if true;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && myIracingName() != null
+        && request.resource.data.keys().hasOnly(['dataUrl', 'updatedAt'])
+        && isChatJpeg(request.resource.data.dataUrl, 60000)
+        && request.resource.data.updatedAt is int;
+      allow delete: if isBroskiAdmin() || (request.auth != null && request.auth.uid == uid);
+    }
+
     match /driverProfiles/{uid} {
       allow read: if true;
       allow create, update: if request.auth != null

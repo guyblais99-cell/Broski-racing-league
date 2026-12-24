@@ -423,6 +423,8 @@ let memberNamesLoadedAt = 0;
 // Driver Hub profiles (driverProfiles/{uid}), shown on the Drivers tab.
 let driverProfiles = [];
 let driverProfilesLoadedAt = 0;
+// Profile pictures (driverPhotos/{uid}), by account id. Kept apart from the profiles so saving one never touches the other.
+let driverPhotos = new Map();
 // RSVPs for the next race (raceRsvps/{raceKey}_{uid}).
 let raceRsvps = [];
 let rsvpRaceKey = null;
@@ -1818,8 +1820,20 @@ async function loadDriverProfiles(force = false) {
   if (!useFirebase || (!force && Date.now() - driverProfilesLoadedAt < 300000)) return;
   driverProfilesLoadedAt = Date.now();
   try {
-    const snap = await getDocs(collection(db, "driverProfiles"));
+    const [snap, photoSnap] = await Promise.all([
+      getDocs(collection(db, "driverProfiles")),
+      // Cards still show without the pictures.
+      getDocs(collection(db, "driverPhotos")).catch((error) => {
+        console.warn("Could not load driver pictures", error);
+        return null;
+      })
+    ]);
     driverProfiles = snap.docs.map((d) => ({ ...d.data(), uid: d.id }));
+    if (photoSnap) {
+      driverPhotos = new Map(photoSnap.docs
+        .filter((d) => isJpegDataUrl(d.data().dataUrl))
+        .map((d) => [d.id, d.data().dataUrl]));
+    }
     renderDrivers();
     renderDriverHub();
   } catch (error) {
@@ -1851,6 +1865,230 @@ function syncedDriverStats(name) {
   }
   return current || null;
 }
+
+// ---------- Driver pictures ----------
+const DRIVER_PHOTO_SIDE = 320;
+const DRIVER_PHOTO_MAX_CHARS = 60_000;
+const DRIVER_PHOTO_MAX_ZOOM = 4;
+let photoCrop = null;
+let photoViewUid = null;
+
+function driverInitials(name) {
+  const words = String(name || "").replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0][0], words.at(-1)[0]] : [(words[0] || "?")[0]];
+  return letters.join("").toUpperCase();
+}
+
+function driverPhotoHtml(name, uid, interactive = true) {
+  const photo = uid ? driverPhotos.get(uid) : null;
+  if (!photo) return `<span class="driver-photo driver-photo-empty" aria-hidden="true">${escapeHtml(driverInitials(name))}</span>`;
+  const image = `<img class="driver-photo" src="${photo}" alt="${interactive ? "" : escapeHtml(name)}" />`;
+  return interactive
+    ? `<button type="button" class="driver-photo-btn" data-photo-uid="${escapeHtml(uid)}" data-photo-name="${escapeHtml(name)}" aria-label="Open ${escapeHtml(name)}’s picture">${image}</button>`
+    : image;
+}
+
+function renderHubPhoto() {
+  if (!memberProfile || !authUser) return;
+  const hasPhoto = driverPhotos.has(authUser.uid);
+  document.getElementById("hubPhotoPreview").innerHTML = driverPhotoHtml(memberProfile.iracingName, authUser.uid, false);
+  document.getElementById("hubPhotoPick").textContent = hasPhoto ? "Change picture" : "Add picture";
+  document.getElementById("hubPhotoRemove").classList.toggle("hidden", !hasPhoto);
+}
+
+// Keeps the picture covering the whole square, however it's moved or zoomed.
+function drawPhotoCrop() {
+  if (!photoCrop) return;
+  const { image, width, height } = photoCrop;
+  const canvas = document.getElementById("photoCropCanvas");
+  const side = canvas.width;
+  const scale = (side / Math.min(width, height)) * photoCrop.zoom;
+  const limitX = Math.max(0, (width * scale - side) / 2);
+  const limitY = Math.max(0, (height * scale - side) / 2);
+  photoCrop.x = Math.min(limitX, Math.max(-limitX, photoCrop.x));
+  photoCrop.y = Math.min(limitY, Math.max(-limitY, photoCrop.y));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#161c27"; // Behind transparent PNGs: the card's own colour.
+  ctx.fillRect(0, 0, side, side);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(image, (side - width * scale) / 2 + photoCrop.x, (side - height * scale) / 2 + photoCrop.y, width * scale, height * scale);
+}
+
+function setPhotoZoom(zoom) {
+  if (!photoCrop) return;
+  const next = Math.min(DRIVER_PHOTO_MAX_ZOOM, Math.max(1, zoom));
+  // Zoom around the middle of the circle.
+  photoCrop.x *= next / photoCrop.zoom;
+  photoCrop.y *= next / photoCrop.zoom;
+  photoCrop.zoom = next;
+  document.getElementById("photoCropZoom").value = String(next);
+  drawPhotoCrop();
+}
+
+async function openPhotoCrop(file) {
+  const status = document.getElementById("hubPhotoStatus");
+  status.textContent = "Opening picture…";
+  try {
+    // Some Android pickers hand over an empty type; decoding decides then.
+    if (file.type && !file.type.startsWith("image/")) throw new Error("pick a picture file (JPEG, PNG or WebP).");
+    const image = await decodeImageFile(file);
+    photoCrop = {
+      image,
+      width: image.naturalWidth || image.width,
+      height: image.naturalHeight || image.height,
+      zoom: 1, x: 0, y: 0, pointers: new Map()
+    };
+    document.getElementById("photoCropZoom").value = "1";
+    document.getElementById("photoCropStatus").textContent = "";
+    drawPhotoCrop();
+    document.getElementById("photoCropDialog").showModal();
+    status.textContent = "";
+  } catch (error) {
+    console.error("Could not open the picture", error);
+    status.textContent = `Could not open that picture: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+async function saveDriverPhoto() {
+  if (!photoCrop || !useFirebase || !isMemberSignedIn()) return;
+  const button = document.getElementById("photoCropSave");
+  const status = document.getElementById("photoCropStatus");
+  const uid = authUser.uid;
+  button.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const dataUrl = encodeDecodedImage(document.getElementById("photoCropCanvas"), DRIVER_PHOTO_SIDE, DRIVER_PHOTO_MAX_CHARS);
+    await setDoc(doc(db, "driverPhotos", uid), { dataUrl, updatedAt: Date.now() });
+    // The card finds the picture through the profile, so a member without one gets a blank profile.
+    if (!myDriverProfile()) {
+      const profile = { iracingName: memberProfile.iracingName, rival: RIVAL_NONE, updatedAt: Date.now() };
+      const existing = await getDoc(doc(db, "driverProfiles", uid));
+      if (!existing.exists()) await setDoc(doc(db, "driverProfiles", uid), profile);
+      driverProfiles = [...driverProfiles, { ...(existing.exists() ? existing.data() : profile), uid }];
+    }
+    driverPhotos.set(uid, dataUrl);
+    document.getElementById("photoCropDialog").close();
+    document.getElementById("hubPhotoStatus").textContent = "Saved";
+    renderHubPhoto();
+    renderDrivers();
+  } catch (error) {
+    console.error("Could not save the driver picture", error);
+    status.textContent = `Could not save your picture: ${friendlyAuthError(error)}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function removeDriverPhoto(uid) {
+  await deleteDoc(doc(db, "driverPhotos", uid));
+  driverPhotos.delete(uid);
+  renderHubPhoto();
+  renderDrivers();
+}
+
+function initDriverPhotos() {
+  const input = document.getElementById("hubPhotoInput");
+  const canvas = document.getElementById("photoCropCanvas");
+  const cropDialog = document.getElementById("photoCropDialog");
+  const viewDialog = document.getElementById("photoViewDialog");
+  document.getElementById("hubPhotoPick").addEventListener("click", () => input.click());
+  input.addEventListener("change", () => {
+    const [file] = input.files;
+    input.value = "";
+    if (file) openPhotoCrop(file);
+  });
+  document.getElementById("hubPhotoRemove").addEventListener("click", async (event) => {
+    if (!confirm("Remove your picture?")) return;
+    const status = document.getElementById("hubPhotoStatus");
+    event.target.disabled = true;
+    try {
+      await removeDriverPhoto(authUser.uid);
+      status.textContent = "Removed";
+    } catch (error) {
+      console.error("Could not remove the driver picture", error);
+      status.textContent = `Could not remove your picture: ${friendlyAuthError(error)}`;
+    } finally {
+      event.target.disabled = false;
+    }
+  });
+
+  // One finger (or the mouse) moves the picture, two fingers zoom it.
+  const spread = () => {
+    const [a, b] = [...photoCrop.pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!photoCrop) return;
+    canvas.setPointerCapture(event.pointerId);
+    photoCrop.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    const last = photoCrop?.pointers.get(event.pointerId);
+    if (!last) return;
+    const pinching = photoCrop.pointers.size === 2;
+    const before = pinching ? spread() : 0;
+    const ratio = canvas.width / canvas.getBoundingClientRect().width;
+    const share = photoCrop.pointers.size;
+    photoCrop.x += (event.clientX - last.x) * ratio / share;
+    photoCrop.y += (event.clientY - last.y) * ratio / share;
+    photoCrop.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pinching && before > 0) setPhotoZoom(photoCrop.zoom * spread() / before);
+    else drawPhotoCrop();
+  });
+  ["pointerup", "pointercancel"].forEach((type) =>
+    canvas.addEventListener(type, (event) => photoCrop?.pointers.delete(event.pointerId)));
+  canvas.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    if (photoCrop) setPhotoZoom(photoCrop.zoom * Math.exp(-event.deltaY / 500));
+  }, { passive: false });
+  canvas.addEventListener("keydown", (event) => {
+    const step = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] }[event.key];
+    if (!step || !photoCrop) return;
+    event.preventDefault();
+    photoCrop.x += step[0];
+    photoCrop.y += step[1];
+    drawPhotoCrop();
+  });
+  document.getElementById("photoCropZoom").addEventListener("input", (event) => setPhotoZoom(Number(event.target.value)));
+  document.getElementById("photoCropSave").addEventListener("click", saveDriverPhoto);
+  document.getElementById("photoCropCancel").addEventListener("click", () => cropDialog.close());
+  cropDialog.addEventListener("close", () => {
+    photoCrop?.image.close?.();
+    photoCrop = null;
+  });
+
+  document.getElementById("driversGrid").addEventListener("click", (event) => {
+    const button = event.target instanceof Element ? event.target.closest(".driver-photo-btn") : null;
+    const photo = button && driverPhotos.get(button.dataset.photoUid);
+    if (!photo) return;
+    photoViewUid = button.dataset.photoUid;
+    document.getElementById("photoViewName").textContent = button.dataset.photoName;
+    const image = document.getElementById("photoViewImg");
+    image.src = photo;
+    image.alt = button.dataset.photoName;
+    document.getElementById("photoViewStatus").textContent = "";
+    document.getElementById("photoViewRemove").classList.toggle("hidden", !(useFirebase && hasAdminAccess()));
+    viewDialog.showModal();
+  });
+  document.getElementById("photoViewClose").addEventListener("click", () => viewDialog.close());
+  viewDialog.addEventListener("click", (event) => {
+    if (event.target === viewDialog) viewDialog.close();
+  });
+  document.getElementById("photoViewRemove").addEventListener("click", async (event) => {
+    if (!photoViewUid || !confirm(`Remove ${document.getElementById("photoViewName").textContent}’s picture?`)) return;
+    event.target.disabled = true;
+    try {
+      await removeDriverPhoto(photoViewUid);
+      viewDialog.close();
+    } catch (error) {
+      console.error("Could not remove the driver picture", error);
+      document.getElementById("photoViewStatus").textContent = `Could not remove it: ${friendlyAuthError(error)}`;
+    } finally {
+      event.target.disabled = false;
+    }
+  });
+}
+initDriverPhotos();
 
 function fillDriverHubSelects() {
   const trackList = document.getElementById("hubTrackOptions");
@@ -1884,6 +2122,7 @@ function renderDriverHub() {
       ${statItem("Starts", stats?.starts ?? 0)}
     </dl>
     ${stats ? "" : `<p class="muted small">No results under this name yet. They'll appear here after your first uploaded race.</p>`}`;
+  renderHubPhoto();
   // Don't overwrite what the member is typing.
   const form = document.getElementById("driverHubForm");
   if (form.dataset.dirty === "true") return;
@@ -4026,7 +4265,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     ${renderRaceSummary(s, rows)}
     ${renderRaceHighlights(rows)}
     <div class="table-wrap" style="margin-top:1rem"><table class="data-table race-results-table">
-      <thead><tr><th>Pos</th><th>Start</th><th>+/-</th><th>Driver</th><th>Points</th><th>Inc</th><th>Laps</th><th>Led</th><th>Best lap</th><th>Avg lap</th><th>Best N laps</th><th>Qual lap</th><th>iRacing champ pts</th><th>iRacing league pts</th><th>Car</th><th>Result</th></tr></thead>
+      <thead><tr><th>Pos</th><th>Start</th><th>+/-</th><th>Driver</th><th>Points</th><th>Inc</th><th>Laps</th><th>Led</th><th>Best lap</th><th>Avg lap</th><th>Qual lap</th><th>iRacing champ pts</th><th>iRacing league pts</th><th>Car</th><th>Result</th></tr></thead>
       <tbody>${rows
         .slice()
         .sort((a, b) => a.position - b.position)
@@ -4034,9 +4273,6 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           (r) => {
             const gainClass = r.positionsGained > 0 ? "race-gain" : r.positionsGained < 0 ? "race-loss" : "";
             const carName = r.carName || "–";
-            const bestNLap = r.bestNLapTime == null
-              ? "–"
-              : `${formatLapTime(r.bestNLapTime)}${r.bestNLapCount != null ? ` / ${r.bestNLapCount} laps` : ""}`;
             return `<tr class="${isMyDriverName(r.name) ? "me-row" : ""}">
           <td data-label="Position" class="pos-${r.position <= 3 ? r.position : ""}">${r.position}</td>
           <td data-label="Start">${r.startingPosition ?? "–"}</td>
@@ -4048,7 +4284,6 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
                 <div><dt>iRating</dt><dd>${renderIRatingChange(r)}</dd></div>
                 <div><dt>Laps led</dt><dd>${r.lapsLed ?? "–"}</dd></div>
                 <div><dt>Average lap</dt><dd>${formatLapTime(r.averageLapTime)}</dd></div>
-                <div><dt>Best N laps</dt><dd>${escapeHtml(bestNLap)}</dd></div>
                 <div><dt>Qualifying lap</dt><dd>${formatLapTime(r.qualifyingLapTime)}</dd></div>
                 <div><dt>iRacing champ pts</dt><dd>${r.iracingChampPoints ?? "–"}</dd></div>
                 <div><dt>iRacing league pts</dt><dd>${r.iracingLeaguePoints ?? "–"}</dd></div>
@@ -4062,7 +4297,6 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
           <td data-label="Led">${r.lapsLed ?? "–"}</td>
           <td data-label="Best lap">${formatLapTime(r.bestLapTime)}${r.bestLapTime != null && r.bestLapNumber > 0 ? `<small class="race-row-secondary">Lap ${r.bestLapNumber}</small>` : ""}</td>
           <td data-label="Average lap">${formatLapTime(r.averageLapTime)}</td>
-          <td data-label="Best N laps">${escapeHtml(bestNLap)}</td>
           <td data-label="Qualifying lap">${formatLapTime(r.qualifyingLapTime)}</td>
           <td data-label="iRacing champ pts">${r.iracingChampPoints ?? "–"}</td>
           <td data-label="iRacing league pts">${r.iracingLeaguePoints ?? "–"}</td>
@@ -4539,11 +4773,16 @@ function renderDrivers() {
     grid.innerHTML = `<p class="muted">No drivers yet.</p>`;
     return;
   }
-  const header = (name, profile, prefix = "") => `<div class="driver-card-head">
-      <div class="name">${prefix}${escapeHtml(name)}</div>
-      ${profile?.carNumber ? `<span class="driver-car-number" title="Car number">#${escapeHtml(profile.carNumber)}</span>` : ""}
-    </div>
-    ${renderDriverTagline(profile)}`;
+  const header = (name, profile, prefix = "") => `<div class="driver-card-top">
+      ${driverPhotoHtml(name, profile?.uid)}
+      <div class="driver-card-title">
+        <div class="driver-card-head">
+          <div class="name">${prefix}${escapeHtml(name)}</div>
+          ${profile?.carNumber ? `<span class="driver-car-number" title="Car number">#${escapeHtml(profile.carNumber)}</span>` : ""}
+        </div>
+        ${renderDriverTagline(profile)}
+      </div>
+    </div>`;
   const racedCards = standings.map((d, i) => {
     const profile = profileForDriver(d.name);
     return `<div class="driver-card${isMyDriverName(d.name) ? " mine" : ""}">
@@ -5475,6 +5714,12 @@ function normalizeResults(raw, season = getAdminSeason()) {
     return Number.isFinite(number) ? number : null;
   };
 
+  // iRacing writes 0 for everyone in a points column the race doesn't use (league races have
+  // champ_points 0), so a column only counts when someone scored in it.
+  const usedPoints = (read) => (rows.some((row) => Number(read(row)) > 0) ? (row) => numberOrNull(read(row)) : () => null);
+  const champPointsOf = usedPoints((row) => row.champ_points ?? row.iracingChampPoints);
+  const leaguePointsOf = usedPoints((row) => row.league_points ?? row.iracingLeaguePoints);
+
   const normalized = rows
     .map((row, index) => {
       const name = row.name || row.display_name || row.displayName || row.driver_name || row.driverName || "";
@@ -5489,8 +5734,8 @@ function normalizeResults(raw, season = getAdminSeason()) {
         ? null
         : rawStartingPosition + (zeroBasedStartingPositions ? 1 : 0);
       const explicitPoints = numberOrNull(row.points);
-      const iracingChampPoints = numberOrNull(row.champ_points ?? row.iracingChampPoints);
-      const iracingLeaguePoints = numberOrNull(row.league_points ?? row.iracingLeaguePoints);
+      const iracingChampPoints = champPointsOf(row);
+      const iracingLeaguePoints = leaguePointsOf(row);
       const car = row.car_name || row.carName || "";
       return {
         name: String(name).trim(),

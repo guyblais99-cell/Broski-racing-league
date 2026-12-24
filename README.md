@@ -47,7 +47,7 @@ Only use the web app config shown there. Do not copy a service-account key or Ad
 2. Apply the rules in `firestore.rules`
 3. **Publish**
 
-Firestore rules apply to the whole project. If you reuse a Firebase project for another app, merge these rules with the existing rules instead of replacing them. This league currently uses the top-level collections `league`, `schedule`, `results`, `seasons`, `messages`, `dailyMessages`, `dailyPollVotes`, `driverProfiles`, `raceRsvps`, `featuredLiveries`, and `liveryGallery`; check that those paths do not collide with existing data.
+Firestore rules apply to the whole project. If you reuse a Firebase project for another app, merge these rules with the existing rules instead of replacing them. This league currently uses the top-level collections `league`, `schedule`, `results`, `seasons`, `messages`, `dailyMessages`, `dailyPollVotes`, `driverProfiles`, `driverPhotos`, `raceRsvps`, `featuredLiveries`, and `liveryGallery`; check that those paths do not collide with existing data.
 
 Rules summary:
 

@@ -1441,22 +1441,20 @@ main {
 .results-detail-card .data-table th:nth-child(6) { width: 8%; }
 .results-detail-card .data-table th:nth-child(7) { width: 7%; }
 .results-detail-card .data-table th:nth-child(9) { width: 15%; }
-.results-detail-card .data-table th:nth-child(15) { width: 19%; }
+.results-detail-card .data-table th:nth-child(14) { width: 19%; }
 
 .results-detail-card .data-table th:nth-child(8),
 .results-detail-card .data-table th:nth-child(10),
 .results-detail-card .data-table th:nth-child(11),
 .results-detail-card .data-table th:nth-child(12),
 .results-detail-card .data-table th:nth-child(13),
-.results-detail-card .data-table th:nth-child(14),
-.results-detail-card .data-table th:nth-child(16),
+.results-detail-card .data-table th:nth-child(15),
 .results-detail-card .data-table td:nth-child(8),
 .results-detail-card .data-table td:nth-child(10),
 .results-detail-card .data-table td:nth-child(11),
 .results-detail-card .data-table td:nth-child(12),
 .results-detail-card .data-table td:nth-child(13),
-.results-detail-card .data-table td:nth-child(14),
-.results-detail-card .data-table td:nth-child(16) {
+.results-detail-card .data-table td:nth-child(15) {
   display: none;
 }
 
@@ -2417,14 +2415,13 @@ code {
   .results-detail-card .data-table td:nth-child(6) { grid-area: incidents; }
   .results-detail-card .data-table td:nth-child(7) { grid-area: laps; }
   .results-detail-card .data-table td:nth-child(9) { grid-area: bestlap; }
-  .results-detail-card .data-table td:nth-child(15) { grid-area: car; }
+  .results-detail-card .data-table td:nth-child(14) { grid-area: car; }
   .results-detail-card .data-table td:nth-child(8),
   .results-detail-card .data-table td:nth-child(10),
   .results-detail-card .data-table td:nth-child(11),
   .results-detail-card .data-table td:nth-child(12),
   .results-detail-card .data-table td:nth-child(13),
-  .results-detail-card .data-table td:nth-child(14),
-  .results-detail-card .data-table td:nth-child(16) {
+  .results-detail-card .data-table td:nth-child(15) {
     display: none;
   }
 
@@ -5380,4 +5377,138 @@ input[readonly] {
   max-height: 100%;
   border-radius: 6px;
   background: #131f2c;
+}
+
+/* ---------- Driver pictures ---------- */
+.driver-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.driver-card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.driver-card-title .name,
+.driver-card-title .driver-tagline {
+  margin-bottom: 0;
+}
+
+/* The edge fades into the card instead of ending in a hard circle. */
+.driver-photo {
+  display: block;
+  flex: none;
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 50%;
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 74%, transparent 100%);
+  mask-image: radial-gradient(circle closest-side, #000 74%, transparent 100%);
+}
+
+.driver-photo-empty {
+  display: grid;
+  place-items: center;
+  background: #2a3850;
+  color: #c3d0e2;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.driver-photo-btn {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.driver-photo-btn:focus-visible {
+  outline: 2px solid var(--accent-2);
+}
+
+.hub-photo {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.hub-photo-preview .driver-photo {
+  width: 104px;
+  height: 104px;
+}
+
+.hub-photo-preview .driver-photo-empty {
+  font-size: 1.7rem;
+}
+
+.hub-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.hub-photo-actions p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.hub-photo-actions p:empty {
+  display: none;
+}
+
+.photo-dialog {
+  width: min(400px, calc(100vw - 2rem));
+}
+
+.photo-dialog .dialog-header {
+  align-items: center;
+  margin-bottom: 0.9rem;
+}
+
+.photo-dialog .dialog-header h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.photo-crop-canvas,
+.photo-view-img {
+  display: block;
+  width: min(100%, 320px, 50vh);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: 50%;
+  -webkit-mask-image: radial-gradient(circle closest-side, #000 74%, transparent 100%);
+  mask-image: radial-gradient(circle closest-side, #000 74%, transparent 100%);
+}
+
+.photo-crop-canvas {
+  touch-action: none;
+  cursor: grab;
+}
+
+.photo-crop-canvas:active {
+  cursor: grabbing;
+}
+
+.photo-crop-zoom {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.photo-crop-zoom input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent-2);
 }

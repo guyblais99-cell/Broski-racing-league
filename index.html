@@ -326,6 +326,34 @@
       <div id="rivalBody"></div>
     </dialog>
 
+    <dialog id="photoCropDialog" class="app-dialog photo-dialog" aria-labelledby="photoCropTitle">
+      <div class="dialog-header">
+        <h2 id="photoCropTitle">Your picture</h2>
+        <button type="button" class="btn small ghost" id="photoCropCancel">Cancel</button>
+      </div>
+      <canvas id="photoCropCanvas" class="photo-crop-canvas" width="640" height="640" tabindex="0" role="img" aria-label="Picture preview. Drag or use the arrow keys to move it."></canvas>
+      <label class="photo-crop-zoom">
+        <span>Zoom</span>
+        <input type="range" id="photoCropZoom" min="1" max="4" step="0.01" value="1" />
+      </label>
+      <div class="image-viewer-actions">
+        <button type="button" class="btn primary" id="photoCropSave">Save picture</button>
+        <p class="muted small" id="photoCropStatus" role="status" aria-live="polite"></p>
+      </div>
+    </dialog>
+
+    <dialog id="photoViewDialog" class="app-dialog photo-dialog" aria-labelledby="photoViewName">
+      <div class="dialog-header">
+        <h2 id="photoViewName"></h2>
+        <button type="button" class="btn small ghost" id="photoViewClose" aria-label="Close">Close</button>
+      </div>
+      <img id="photoViewImg" class="photo-view-img" alt="" />
+      <div class="image-viewer-actions">
+        <button type="button" class="btn danger small hidden" id="photoViewRemove">Remove picture</button>
+        <p class="muted small" id="photoViewStatus" role="status" aria-live="polite"></p>
+      </div>
+    </dialog>
+
     <dialog id="awardDialog" class="app-dialog award-dialog" aria-labelledby="awardTitle">
       <div class="dialog-header">
         <h2 id="awardTitle"></h2>
@@ -526,6 +554,15 @@
         <h2>Driver Hub</h2>
         <p class="muted small">Tell the league about yourself. Your answers show on your card in the Drivers tab, next to the stats from your race results.</p>
         <div class="driver-hub-synced" id="driverHubSynced"></div>
+        <div class="hub-photo">
+          <div id="hubPhotoPreview" class="hub-photo-preview"></div>
+          <div class="hub-photo-actions">
+            <button type="button" class="btn small primary" id="hubPhotoPick">Add picture</button>
+            <button type="button" class="btn small ghost hidden" id="hubPhotoRemove">Remove</button>
+            <input type="file" id="hubPhotoInput" accept="image/*" aria-label="Profile picture" hidden />
+            <p class="muted small" id="hubPhotoStatus" role="status" aria-live="polite"></p>
+          </div>
+        </div>
         <form id="driverHubForm" class="driver-hub-form">
           <div class="driver-hub-grid">
             <div class="form-row">
