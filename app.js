@@ -7136,6 +7136,19 @@ document.getElementById("processUpload").addEventListener("click", async () => {
     status.textContent = "Choose a round in the selected season.";
     return;
   }
+  const target = season.schedule.find((item) => item.id === roundId);
+  const savedRows = season.results?.[roundId];
+  if (savedRows?.length) {
+    const oldSession = target?.raceMetadata?.sessionId;
+    const isOtherRace = oldSession && raceMetadata?.sessionId && String(oldSession) !== String(raceMetadata.sessionId);
+    const question = `Round ${target?.round ?? "?"} already has results (${target?.track || "unknown track"}, ${savedRows.length} drivers).\n\n`
+      + (isOtherRace ? "This file is from a different race. " : "")
+      + "Replace the saved results? They can't be brought back.";
+    if (!confirm(question)) {
+      status.textContent = "Nothing was saved. Choose another round to keep both races.";
+      return;
+    }
+  }
   await saveResults(roundId, normalized, season);
   const sched = season.schedule.find((s) => s.id === roundId);
   if (sched) {
