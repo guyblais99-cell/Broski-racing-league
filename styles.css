@@ -1079,9 +1079,10 @@ main {
   color: var(--success);
 }
 
+/* A flex column, not a grid: a sticky grid item can't leave its own row. */
 .results-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 1rem;
   min-width: 0;
 }
@@ -1098,7 +1099,21 @@ main {
 }
 
 .results-list-card h3 {
-  margin-top: 0;
+  margin: 0;
+}
+
+/* Stays under the site header while the results scroll. app.js sets both heights. */
+.round-bar {
+  position: sticky;
+  top: var(--site-header-height, 4.5rem);
+  z-index: 20;
+  min-width: 0;
+  margin-top: -0.4rem;
+  padding: 0.5rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .results-detail-card {
@@ -1110,8 +1125,9 @@ main {
   gap: 0.4rem;
   list-style: none;
   overflow-x: auto;
-  padding: 0 0 0.35rem;
+  padding: 0;
   margin: 0;
+  scrollbar-width: thin;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
@@ -1428,7 +1444,7 @@ main {
 
 .results-detail-card .data-table thead th {
   position: sticky;
-  top: 4.5rem;
+  top: calc(var(--site-header-height, 4.5rem) + var(--round-bar-height, 3.5rem));
   z-index: 10;
   background: var(--bg-card);
 }
@@ -2253,7 +2269,6 @@ code {
   .home-top-grid,
   .two-col,
   .stats-row,
-  .results-layout,
   .hub-layout,
   .admin-grid {
     grid-template-columns: 1fr;
@@ -4857,7 +4872,7 @@ input[readonly] {
 
 .results-list-card .protest-btn {
   width: 100%;
-  margin-top: 1rem;
+  margin-bottom: 1rem;
 }
 
 /* ---------- Race replay (results tab) ---------- */

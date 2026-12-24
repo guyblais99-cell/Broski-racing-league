@@ -3545,6 +3545,7 @@ function showSection(id, addHistoryEntry = false) {
   if (id === "settings") renderSettingsLink();
   if (id === "drivers" || id === "settings") loadDriverProfiles();
   if (id === "gallery") loadLiveryGallery();
+  if (id === "results") centerSelectedRound();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -4104,10 +4105,64 @@ document.addEventListener("scroll", (event) => {
 document.addEventListener("pointerup", finishHighlightDrag);
 document.addEventListener("pointercancel", finishHighlightDrag);
 
+// The heights the sticky round bar and table headings sit below (the header changes with the phone's notch).
+function updateStickyHeights() {
+  const root = document.documentElement;
+  const header = document.querySelector(".site-header")?.offsetHeight;
+  const bar = document.getElementById("roundBar")?.offsetHeight;
+  if (header) root.style.setProperty("--site-header-height", `${header}px`);
+  if (bar) root.style.setProperty("--round-bar-height", `${bar}px`);
+}
+const stickyHeightObserver = new ResizeObserver(updateStickyHeights);
+[".site-header", "#roundBar"].forEach((selector) => {
+  const el = document.querySelector(selector);
+  if (el) stickyHeightObserver.observe(el);
+});
+
+function stickyResultsOffset() {
+  return (document.querySelector(".site-header")?.offsetHeight || 0) +
+    (document.getElementById("roundBar")?.offsetHeight || 0);
+}
+
+// Only when the race changes, so live updates don't pull the bar back while someone is swiping it.
+let centeredRoundId = null;
+function centerSelectedRound() {
+  const list = document.getElementById("roundList");
+  const btn = list.querySelector("button.active");
+  if (!btn || !list.clientWidth) return;
+  const offset = btn.getBoundingClientRect().left - list.getBoundingClientRect().left;
+  list.scrollTo({ left: list.scrollLeft + offset - (list.clientWidth - btn.offsetWidth) / 2, behavior: "smooth" });
+  centeredRoundId = selectedRoundId;
+}
+
+// Keeps the reader on the same part (highlights, finishing order, replay) of the next race.
+function switchResultRound(roundId) {
+  const detail = document.getElementById("resultDetail");
+  const parts = [".race-highlights", ".table-wrap", ".race-replay"];
+  const line = stickyResultsOffset() + 80;
+  const topOf = (selector) => detail.querySelector(selector)?.getBoundingClientRect().top;
+  const part = parts.filter((selector) => topOf(selector) <= line).pop();
+  const before = part && topOf(part);
+  selectedRoundId = roundId;
+  renderResults();
+  const after = part && topOf(part);
+  if (after != null) {
+    window.scrollBy({ top: after - before, behavior: "instant" });
+    return;
+  }
+  const cardTop = detail.closest(".card").getBoundingClientRect().top - stickyResultsOffset() - 12;
+  if (cardTop < 0) window.scrollBy({ top: cardTop, behavior: "instant" });
+}
+
 function renderResults() {
   const list = document.getElementById("roundList");
   const season = getSeasonById(selectedSeasonId);
   const rounds = (season?.schedule || []).slice().sort((a, b) => a.round - b.round);
+  if (!selectedRoundId && rounds.length) {
+    selectedRoundId = (rounds.find((r) => season.results?.[r.id]?.length) || rounds[0]).id;
+  } else if (selectedRoundId && !rounds.some((round) => round.id === selectedRoundId)) {
+    selectedRoundId = rounds.length ? rounds[0].id : null;
+  }
   document.getElementById("resultsSeasonHeading").textContent = `${season?.label || "Season"} · Rounds`;
   list.innerHTML = rounds
     .map((s) => {
@@ -4118,15 +4173,10 @@ function renderResults() {
     .join("");
   list.querySelectorAll("button").forEach((btn) => {
     btn.addEventListener("click", () => {
-      selectedRoundId = btn.dataset.rid;
-      renderResults();
+      switchResultRound(btn.dataset.rid);
     });
   });
-  if (!selectedRoundId && rounds.length) {
-    selectedRoundId = (rounds.find((r) => season.results?.[r.id]?.length) || rounds[0]).id;
-  } else if (selectedRoundId && !rounds.some((round) => round.id === selectedRoundId)) {
-    selectedRoundId = rounds.length ? rounds[0].id : null;
-  }
+  if (centeredRoundId !== selectedRoundId) centerSelectedRound();
   renderResultDetail(season);
 }
 
@@ -4312,8 +4362,7 @@ function renderResultDetail(season = getSeasonById(selectedSeasonId)) {
     </div>`;
   el.querySelector(".race-replay-jump").addEventListener("click", (event) => {
     event.preventDefault();
-    const header = document.querySelector(".site-header")?.offsetHeight || 0;
-    const top = document.getElementById("raceReplay").getBoundingClientRect().top + window.scrollY - header - 12;
+    const top = document.getElementById("raceReplay").getBoundingClientRect().top + window.scrollY - stickyResultsOffset() - 12;
     window.scrollTo({ top, behavior: "smooth" });
   });
   mountResultReplay(el, s, rows);
