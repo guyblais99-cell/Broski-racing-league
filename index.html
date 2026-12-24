@@ -326,6 +326,18 @@
       <div id="rivalBody"></div>
     </dialog>
 
+    <dialog id="awardDialog" class="app-dialog award-dialog" aria-labelledby="awardTitle">
+      <div class="dialog-header">
+        <h2 id="awardTitle"></h2>
+        <button type="button" class="btn small ghost" id="awardClose" aria-label="Close">Close</button>
+      </div>
+      <div id="awardFrame" class="award-frame"></div>
+      <div class="image-viewer-actions">
+        <button type="button" class="btn primary small" id="awardSaveBtn" disabled>Save picture</button>
+        <p class="muted small" id="awardStatus" role="status" aria-live="polite"></p>
+      </div>
+    </dialog>
+
     <dialog id="protestDialog" class="app-dialog">
       <div class="dialog-header">
         <div>
@@ -797,6 +809,9 @@
                   <div class="form-row">
                     <label for="editSeasonLabel">Season name</label>
                     <input type="text" id="editSeasonLabel" maxlength="80" />
+                  </div>
+                  <div class="form-row">
+                    <label class="checkbox-label"><input type="checkbox" id="seasonAwards" /> Give out awards when this season ends</label>
                   </div>
                   <div class="season-setup-actions season-order-row">
                     <span class="muted small" id="seasonOrderContext"></span>

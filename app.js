@@ -5,6 +5,7 @@ import { attachMentionAutocomplete } from "./mentions.js";
 import { IRACING_TRACKS, trackConfigs, trackMapSvg } from "./track-maps.js";
 import { mountRaceVisualizer } from "./race-visualizer.js";
 import { parseLapData } from "./lap-data.js";
+import { AWARD_TYPES, drawAward, finishedRounds, seasonAwards } from "./awards.js";
 
 let initializeApp, getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged;
 let createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, sendEmailVerification;
@@ -2029,6 +2030,102 @@ function pastSeasons() {
     .sort((a, b) => String(b.firstRaceDate || "").localeCompare(String(a.firstRaceDate || "")));
 }
 
+// ---------- Season awards ----------
+const AWARD_ICONS = {
+  champion: `<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 5H5c0 3 1 4.5 3.5 5M16 5h3c0 3-1 4.5-3.5 5M12 13v7M8.5 20h7"/>`,
+  charger: `<path d="M5 12l7-6 7 6M5 19l7-6 7 6"/>`
+};
+const AWARDS_SHOWN = 2;
+let openAwardView = null;
+
+// Every award from finished seasons, newest season first. The current season uses its live data.
+function allAwards() {
+  return seasonsOldestFirst().reverse().flatMap((season) => seasonAwards(
+    season.id === data.activeSeasonId
+      ? { ...season, schedule: data.schedule, results: data.results, cars: data.cars, pointsScale: data.pointsScale, drops: data.drops }
+      : season,
+    computeStandings
+  ));
+}
+
+function awardLineHtml(award, label = award.seasonLabel) {
+  return `<button type="button" class="award-line ${award.type}" data-award-season="${escapeHtml(award.seasonId)}" data-award-type="${award.type}" data-award-name="${escapeHtml(award.name)}">
+      <svg viewBox="0 0 24 24" aria-hidden="true">${AWARD_ICONS[award.type]}</svg>
+      <span class="award-line-text"><strong>${AWARD_TYPES[award.type].short}</strong> · ${escapeHtml(label)}</span>
+      <span class="award-line-arrow" aria-hidden="true">›</span>
+    </button>`;
+}
+
+// The newest awards show on the card; the rest sit in a closed dropdown so cards stay short.
+function renderDriverAwards(name, awards) {
+  const lines = awards.filter((award) => sameDriver(award.name, name)).map((award) => awardLineHtml(award));
+  if (!lines.length) return "";
+  const more = lines.slice(AWARDS_SHOWN);
+  return `<div class="driver-awards">
+      ${lines.slice(0, AWARDS_SHOWN).join("")}
+      ${more.length ? `<details class="driver-bio"><summary>${plural(more.length, "more award")}</summary><div class="driver-awards">${more.join("")}</div></details>` : ""}
+    </div>`;
+}
+
+async function openAward(award) {
+  openAwardView = award;
+  const title = `${AWARD_TYPES[award.type].title} · ${award.seasonLabel}`;
+  const canvas = document.createElement("canvas");
+  canvas.className = "award-canvas";
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `${title}, presented to ${award.name}. Signed by Guy Blais and Real Blais, league owners.`);
+  document.getElementById("awardTitle").textContent = title;
+  document.getElementById("awardStatus").textContent = "";
+  document.getElementById("awardFrame").replaceChildren(canvas);
+  const saveButton = document.getElementById("awardSaveBtn");
+  saveButton.disabled = true;
+  const dialog = document.getElementById("awardDialog");
+  if (!dialog.open) dialog.showModal();
+  try {
+    await drawAward(canvas, award, data.leagueName || defaultData.leagueName);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (openAwardView !== award || !blob) return;
+    // Ready before the tap: phones only open the share menu straight from one.
+    const fileName = `${award.name} ${title}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    award.file = new File([blob], `${fileName}.png`, { type: "image/png" });
+    saveButton.disabled = false;
+  } catch (error) {
+    console.error("Could not draw the award", error);
+    if (openAwardView === award) document.getElementById("awardStatus").textContent = "Couldn’t open this award. Try again.";
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const line = event.target instanceof Element ? event.target.closest(".award-line") : null;
+  if (!line) return;
+  const award = allAwards().find((item) => item.seasonId === line.dataset.awardSeason
+    && item.type === line.dataset.awardType && item.name === line.dataset.awardName);
+  if (award) openAward(award);
+});
+document.getElementById("awardClose").addEventListener("click", () => document.getElementById("awardDialog").close());
+document.getElementById("awardDialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.getElementById("awardDialog").addEventListener("close", () => {
+  openAwardView = null;
+  document.getElementById("awardFrame").replaceChildren();
+});
+document.getElementById("awardSaveBtn").addEventListener("click", async () => {
+  const file = openAwardView?.file;
+  if (!file) return;
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      console.error("The share menu didn't open; downloading the award instead", error);
+    }
+  }
+  downloadFile(file);
+  document.getElementById("awardStatus").textContent = "Saved";
+});
+
 // Each round that has results, in round order, as its rows.
 function seasonRaces(season) {
   return (season.schedule || [])
@@ -2999,10 +3096,8 @@ function computeStandings(season = data) {
 }
 
 function renderSeasonFinaleMarkup(season = data) {
-  const rounds = (season.schedule || []).filter((round) => round.status !== "cancelled");
-  if (!rounds.length || rounds.some((round) => !Array.isArray(season.results?.[round.id]) || !season.results[round.id].length)) {
-    return "";
-  }
+  const rounds = finishedRounds(season);
+  if (!rounds) return "";
   const standings = computeStandings(season);
   if (!standings.length) return "";
 
@@ -3061,6 +3156,8 @@ function renderSeasonFinaleMarkup(season = data) {
     </article>`;
   }).join("");
   const champion = standings[0];
+  const awards = allAwards().filter((award) => award.seasonId === data.activeSeasonId)
+    .map((award) => awardLineHtml(award, award.name)).join("");
   return `<section class="season-finale-content" aria-labelledby="seasonFinaleTitle">
     <header class="season-finale-heading">
       <p class="eyebrow">Season complete</p>
@@ -3068,6 +3165,7 @@ function renderSeasonFinaleMarkup(season = data) {
       <p>Congratulations to ${renderDriverName(champion.name, champion.countryCode)} for winning the championship!</p>
     </header>
     <div class="season-finale-podium">${podium}</div>
+    ${awards ? `<div class="season-finale-awards">${awards}</div>` : ""}
     <h3>Season highlights</h3>
     <div class="season-finale-highlights">${highlights}</div>
   </section>`;
@@ -4430,6 +4528,7 @@ function renderSeasonSelector() {
 function renderDrivers() {
   rivalStandingsCache = new WeakMap();
   const standings = computeStandings();
+  const awards = allAwards();
   const grid = document.getElementById("driversGrid");
   // Members who filled in the Driver Hub but haven't raced this season yet still get a card.
   const racedNames = new Set(standings.map((d) => normalizeDriverName(d.name)));
@@ -4457,6 +4556,7 @@ function renderDrivers() {
       <div class="stat-line"><span>Best finish</span><span>${d.best}</span></div>
       ${renderRivalLine(d.name, profile)}
       ${renderDriverBio(profile)}
+      ${renderDriverAwards(d.name, awards)}
     </div>`;
   });
   const newcomerCards = newcomers.map((profile) => {
@@ -4467,6 +4567,7 @@ function renderDrivers() {
       <div class="stat-line"><span>iRating</span><span>${stats?.irating == null ? "–" : stats.irating.toLocaleString()}</span></div>
       ${renderRivalLine(profile.iracingName, profile)}
       ${renderDriverBio(profile)}
+      ${renderDriverAwards(profile.iracingName, awards)}
     </div>`;
   });
   grid.innerHTML = [...racedCards, ...newcomerCards].join("");
@@ -5145,6 +5246,8 @@ function fillAdminForms() {
   adminSeasonSelect.value = season?.id || "";
   document.getElementById("makeCurrentSeasonBtn").disabled = !season || season.id === data.activeSeasonId;
   document.getElementById("editSeasonLabel").value = season?.label || "";
+  document.getElementById("seasonAwards").checked = Boolean(season) && season.awards !== false;
+  document.getElementById("seasonAwards").disabled = !season;
   document.getElementById("editSeasonContext").textContent =
     season ? `Editing ${season.label}.` : "Add a season before editing season details.";
   document.getElementById("saveSelectedSeasonBtn").disabled = !season;
@@ -6328,6 +6431,28 @@ document.getElementById("saveSelectedSeasonBtn").addEventListener("click", async
   refreshAll();
   fillAdminForms();
   alert("Season name saved.");
+});
+
+document.getElementById("seasonAwards").addEventListener("change", async (event) => {
+  const input = event.target;
+  const season = getAdminSeason();
+  if (!season || (useFirebase && !adminUser)) {
+    input.checked = !input.checked;
+    return alert(season ? "Login required." : "Choose a season in Admin first.");
+  }
+  const previous = season.awards;
+  season.awards = input.checked;
+  input.disabled = true;
+  try {
+    await saveAdminSeason(season);
+  } catch (error) {
+    if (previous === undefined) delete season.awards;
+    else season.awards = previous;
+    console.error("Could not save the season awards setting", error);
+    alert(`Could not save the awards setting: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  refreshAll();
+  fillAdminForms();
 });
 
 async function moveAdminSeason(step) {

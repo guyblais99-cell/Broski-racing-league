@@ -1,4 +1,4 @@
-const CACHE_NAME = "broski-racing-shell-v112";
+const CACHE_NAME = "broski-racing-shell-v113";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const APP_SHELL = [
   "./track-maps.js",
   "./race-visualizer.js",
   "./lap-data.js",
+  "./awards.js",
   "./firebase-config.js",
   "./manifest.webmanifest",
   "./favicon.png",
@@ -17,6 +18,7 @@ const APP_SHELL = [
   "./icon-512.png",
   "./apple-touch-icon.png",
   "./badge-96.png",
+  "./award-logo.png",
   "./banner-default.jpg"
 ];
 
