@@ -5387,6 +5387,11 @@ input[readonly] {
   margin-bottom: 0.5rem;
 }
 
+/* The faded edge can sit in the card's padding, leaving more room for the name. */
+.driver-card-top > :first-child {
+  margin: -0.4rem -0.25rem -0.4rem -0.5rem;
+}
+
 .driver-card-title {
   flex: 1;
   min-width: 0;
@@ -5401,8 +5406,8 @@ input[readonly] {
 .driver-photo {
   display: block;
   flex: none;
-  width: 72px;
-  height: 72px;
+  width: 90px;
+  height: 90px;
   object-fit: cover;
   border-radius: 50%;
   -webkit-mask-image: radial-gradient(circle closest-side, #000 74%, transparent 100%);
@@ -5414,7 +5419,7 @@ input[readonly] {
   place-items: center;
   background: #2a3850;
   color: #c3d0e2;
-  font-size: 1.2rem;
+  font-size: 1.45rem;
   font-weight: 700;
 }
 
